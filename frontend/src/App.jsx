@@ -1,30 +1,25 @@
-import { useContext } from 'react';
+import { useContext, lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useSearchParams } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { AuthProvider } from './context/AuthContext';
 import { AuthContext } from './context/AuthContextValue';
 import ProtectedRoute from './components/ProtectedRoute';
 import MainLayout from './components/MainLayout';
+import Spinner from './components/Spinner';
 
-import Login from './pages/Login';
-import Dashboard from './pages/Dashboard';
-import Products from './pages/Products';
-import Inventory from './pages/Inventory';
-import POS from './pages/POS';
-import Reports from './pages/Reports';
-import Users from './pages/Users';
-import Transactions from './pages/Transactions';
-import StockReceiveScreen from './pages/StockReceiveScreen';
-import AdjustmentsReport from './pages/AdjustmentsReport';
-import StaffProfileScreen from './pages/StaffProfileScreen';
-import Suppliers from './pages/Suppliers';
-import Purchasing from './pages/Purchasing';
-import ForgotPassword from './pages/ForgotPassword';
-import CashFloat from './pages/CashFloat';
-import AuditLog from './pages/AuditLog';
-import CompatibilitySearch from './pages/CompatibilitySearch';
-import ManageCompatibility from './pages/ManageCompatibility';
-import ItemSwap from './pages/ItemSwap';
+const Login = lazy(() => import('./pages/Login'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Inventory = lazy(() => import('./pages/Inventory'));
+const POS = lazy(() => import('./pages/POS'));
+const Reports = lazy(() => import('./pages/Reports'));
+const Users = lazy(() => import('./pages/Users'));
+const AdjustmentsReport = lazy(() => import('./pages/AdjustmentsReport'));
+const StaffProfileScreen = lazy(() => import('./pages/StaffProfileScreen'));
+const Purchasing = lazy(() => import('./pages/Purchasing'));
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword'));
+const CashFloat = lazy(() => import('./pages/CashFloat'));
+const CompatibilitySearch = lazy(() => import('./pages/CompatibilitySearch'));
+const ManageCompatibility = lazy(() => import('./pages/ManageCompatibility'));
 
 // Backward-compatible redirect for /transactions -> /pos?tab=history
 const TransactionsRoute = () => {
@@ -63,6 +58,7 @@ function App() {
           }
         }}
         />
+        <Suspense fallback={<div className="loading-container"><Spinner /></div>}>
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
@@ -105,7 +101,9 @@ function App() {
               </Route>
             </Route>
           </Route>
+          <Route path="*" element={<RoleBasedHome />} />
         </Routes>
+        </Suspense>
       </Router>
     </AuthProvider>
   );

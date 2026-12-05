@@ -2,6 +2,24 @@ const db = require('../config/db');
 const { logCashMovement, closePastDayActiveFloats } = require('../services/cashMovementService');
 const mailer = require('../utils/mailer');
 
+const FORMULA_EXPECTED_CASH_SQL = `GREATEST(0, COALESCE(cf.starting_cash, cf.total_amount, 0) + COALESCE(cf.cash_sales, 0) - COALESCE(cf.cash_refunds, 0) - COALESCE(cf.petty_cash_expenses, 0) - COALESCE(cf.cash_drops, 0))`;
+const LIVE_OR_IMMUTABLE_EXPECTED_SQL = `CASE WHEN cf.status = 'ACTIVE' THEN ${FORMULA_EXPECTED_CASH_SQL} ELSE COALESCE(cf.expected_cash, 0) END`;
+
+const computeFormulaExpectedCash = (shift = {}) => {
+    const startingCash = Number(shift.starting_cash ?? shift.total_amount ?? 0);
+    const cashSales = Number(shift.cash_sales ?? 0);
+    const cashRefunds = Number(shift.cash_refunds ?? 0);
+    const pettyExpenses = Number(shift.petty_cash_expenses ?? 0);
+    const cashDrops = Number(shift.cash_drops ?? 0);
+    return Math.max(0, Math.round((startingCash + cashSales - cashRefunds - pettyExpenses - cashDrops) * 100) / 100);
+};
+
+const computeExpectedDrawerCash = (shift = {}) => {
+    const rawExpected = Number(shift.expected_cash || 0);
+    if (rawExpected > 0) return Math.round(rawExpected * 100) / 100;
+    return computeFormulaExpectedCash(shift);
+};
+
 let _ensuredCashFloats = false;
 async function ensureCashFloatsTableExists() {
     if (_ensuredCashFloats) return;
@@ -148,6 +166,35 @@ async function ensureCashFloatsTableExists() {
             `);
         } catch (deactErr) {
             // Ignore if columns missing
+        }
+        // Normalize legacy truncated statuses and backfill historical zeroed expected_cash rows once
+        try {
+            await db.query(`
+                UPDATE cash_floats
+                SET status = 'COMPLETED'
+                WHERE (status = '' OR status IS NULL) AND actual_cash IS NOT NULL
+            `);
+            await db.query(`
+                UPDATE cash_floats
+                SET status = 'COMPLETED',
+                    actual_cash = COALESCE(actual_cash, expected_cash, starting_cash, 0),
+                    shortage_overage = COALESCE(shortage_overage, 0)
+                WHERE (status = '' OR status IS NULL) AND actual_cash IS NULL
+            `);
+            await db.query(`
+                UPDATE cash_floats cf
+                SET
+                    cf.expected_cash = ${FORMULA_EXPECTED_CASH_SQL},
+                    cf.shortage_overage = CASE
+                        WHEN cf.actual_cash IS NOT NULL THEN ROUND(cf.actual_cash - ${FORMULA_EXPECTED_CASH_SQL}, 2)
+                        ELSE cf.shortage_overage
+                    END
+                WHERE cf.status != 'ACTIVE'
+                  AND COALESCE(cf.expected_cash, 0) <= 0
+                  AND (COALESCE(cf.starting_cash, cf.total_amount, 0) + COALESCE(cf.cash_sales, 0) - COALESCE(cf.cash_refunds, 0) - COALESCE(cf.petty_cash_expenses, 0) - COALESCE(cf.cash_drops, 0)) > 0
+            `);
+        } catch (backfillErr) {
+            console.warn('[cashFloat backfill notice]:', backfillErr.message);
         }
         _ensuredCashFloats = true;
     } catch (e) {
@@ -301,11 +348,54 @@ exports.getSummary = async (req, res) => {
         const [pendingRows] = await db.query(`
             SELECT 
                 COUNT(id) AS pending_count,
-                COALESCE(SUM(COALESCE(actual_cash, expected_cash, 0)), 0) AS pending_amount
+                COALESCE(SUM(COALESCE(actual_cash, blind_count_entered, expected_cash, 0)), 0) AS pending_amount,
+                SUM(CASE WHEN status = 'PENDING_REMIT' THEN 1 ELSE 0 END) AS pending_remit_count,
+                COALESCE(SUM(CASE WHEN status = 'PENDING_REMIT' THEN COALESCE(actual_cash, blind_count_entered, expected_cash, 0) ELSE 0 END), 0) AS pending_remit_amount
             FROM cash_floats
             WHERE status = 'PENDING_REMIT' OR (status = 'COMPLETED' AND admin_signed_off = 0)
         `);
         const pending = pendingRows[0] || {};
+
+        const [pendingShiftRows] = await db.query(`
+            SELECT
+                cf.id,
+                cf.shift_code,
+                cf.staff_id,
+                cf.staff_username,
+                u.full_name AS staff_full_name,
+                cf.status,
+                COALESCE(cf.starting_cash, cf.total_amount, 0) AS starting_cash,
+                COALESCE(NULLIF(cf.expected_cash, 0), ${FORMULA_EXPECTED_CASH_SQL}) AS expected_cash,
+                COALESCE(cf.actual_cash, cf.blind_count_entered, cf.expected_cash, 0) AS actual_cash,
+                cf.blind_count_entered,
+                COALESCE(cf.gcash_sales, 0) AS gcash_sales,
+                COALESCE(cf.shortage_overage, 0) AS shortage_overage,
+                cf.assigned_at,
+                cf.completed_at,
+                cf.returned_at
+            FROM cash_floats cf
+            LEFT JOIN users u ON cf.staff_id = u.id
+            WHERE cf.status = 'PENDING_REMIT' OR (cf.status = 'COMPLETED' AND cf.admin_signed_off = 0)
+            ORDER BY (cf.status = 'PENDING_REMIT') DESC, cf.assigned_at DESC, cf.id DESC
+        `);
+
+        const pendingShifts = pendingShiftRows.map(s => ({
+            id: s.id,
+            shift_code: s.shift_code,
+            staff_id: s.staff_id,
+            staff_username: s.staff_username,
+            staff_full_name: s.staff_full_name,
+            status: s.status,
+            starting_cash: Number(s.starting_cash || 0),
+            expected_cash: Number(s.expected_cash || 0),
+            actual_cash: Number(s.actual_cash || 0),
+            blind_count_entered: s.blind_count_entered !== null && s.blind_count_entered !== undefined ? Number(s.blind_count_entered) : null,
+            gcash_sales: Number(s.gcash_sales || 0),
+            shortage_overage: Number(s.shortage_overage || 0),
+            assigned_at: s.assigned_at,
+            completed_at: s.completed_at,
+            returned_at: s.returned_at
+        }));
 
         res.json({
             activeCount: Number(row.active_count || 0),
@@ -319,7 +409,10 @@ exports.getSummary = async (req, res) => {
             activeShiftCode: activeShift ? activeShift.shift_code : null,
             activeStartTime: activeShift ? activeShift.assigned_at : null,
             pendingSignOffCount: Number(pending.pending_count || 0),
-            pendingSignOffAmount: Number(pending.pending_amount || 0)
+            pendingSignOffAmount: Number(pending.pending_amount || 0),
+            pendingRemitCount: Number(pending.pending_remit_count || 0),
+            pendingRemitAmount: Number(pending.pending_remit_amount || 0),
+            pendingShifts
         });
     } catch (err) {
         console.error('Error fetching cash float summary:', err);
@@ -378,7 +471,8 @@ exports.getCashFloats = async (req, res) => {
                 COALESCE(cf.shift_code, CONCAT('SHIFT-', LPAD(cf.id, 3, '0'))) AS shift_code,
                 COALESCE(cf.starting_cash, cf.total_amount, 0) AS starting_cash,
                 COALESCE(cf.current_cash_balance, cf.starting_cash, cf.total_amount, 0) AS current_cash_balance,
-                COALESCE(cf.expected_cash, cf.current_cash_balance, cf.starting_cash, 0) AS expected_cash,
+                ${LIVE_OR_IMMUTABLE_EXPECTED_SQL} AS expected_cash,
+                cf.shortage_overage AS shortage_overage,
                 COALESCE(cf.gcash_sales, 0) AS gcash_sales,
                 COALESCE(cf.petty_cash_expenses, 0) AS petty_cash_expenses,
                 u.full_name AS staff_full_name,
@@ -414,7 +508,8 @@ exports.getMyCashFloat = async (req, res) => {
                 cf.*,
                 COALESCE(cf.starting_cash, cf.total_amount, 0) AS starting_cash,
                 COALESCE(cf.current_cash_balance, cf.starting_cash, cf.total_amount, 0) AS current_cash_balance,
-                COALESCE(cf.expected_cash, cf.current_cash_balance, cf.starting_cash, 0) AS expected_cash
+                ${LIVE_OR_IMMUTABLE_EXPECTED_SQL} AS expected_cash,
+                cf.shortage_overage AS shortage_overage
              FROM cash_floats cf 
              WHERE cf.staff_id = ? 
                AND cf.status IN ('ACTIVE', 'PENDING_REMIT')
@@ -429,7 +524,8 @@ exports.getMyCashFloat = async (req, res) => {
                     cf.*,
                     COALESCE(cf.starting_cash, cf.total_amount, 0) AS starting_cash,
                     COALESCE(cf.current_cash_balance, cf.starting_cash, cf.total_amount, 0) AS current_cash_balance,
-                    COALESCE(cf.expected_cash, cf.current_cash_balance, cf.starting_cash, 0) AS expected_cash
+                    ${LIVE_OR_IMMUTABLE_EXPECTED_SQL} AS expected_cash,
+                    cf.shortage_overage AS shortage_overage
                  FROM cash_floats cf 
                  WHERE cf.status IN ('ACTIVE', 'PENDING_REMIT')
                  ORDER BY cf.assigned_at DESC LIMIT 1`
@@ -709,9 +805,8 @@ exports.reconcileShift = async (req, res) => {
         const changeGiven = Number(currentFloat.change_given || 0);
         const cashRefunds = Number(currentFloat.cash_refunds || 0);
 
-        // Expected Cash formula
-        // Note: in drawer tracking, net cash added from sales is (cash_sales) or current_cash_balance
-        const expectedCash = Math.round(Number(currentFloat.current_cash_balance) * 100) / 100;
+        // Expected Cash formula: Starting Cash + Cash Sales - Cash Refunds - Petty Cash Expenses - Cash Drops
+        const expectedCash = computeFormulaExpectedCash(currentFloat);
 
         const numActualCash = actual_cash !== undefined && actual_cash !== '' && actual_cash !== null
             ? Math.round(Number(actual_cash) * 100) / 100
@@ -801,14 +896,15 @@ exports.getCashFloatById = async (req, res) => {
                 cf.*,
                 COALESCE(cf.starting_cash, cf.total_amount, 0) AS starting_cash,
                 COALESCE(cf.current_cash_balance, cf.starting_cash, cf.total_amount, 0) AS current_cash_balance,
-                COALESCE(cf.expected_cash, cf.current_cash_balance, cf.starting_cash, 0) AS expected_cash,
+                ${LIVE_OR_IMMUTABLE_EXPECTED_SQL} AS expected_cash,
+                cf.shortage_overage AS shortage_overage,
                 u.full_name AS staff_full_name,
                 u.role AS staff_role
             FROM cash_floats cf
             LEFT JOIN users u ON cf.staff_id = u.id
             WHERE cf.id = ? OR cf.staff_id = ?
-            ORDER BY cf.assigned_at DESC LIMIT 1
-        `, [floatId, floatId]);
+            ORDER BY (cf.id = ?) DESC, cf.assigned_at DESC, cf.id DESC LIMIT 1
+        `, [floatId, floatId, floatId]);
 
         if (records.length === 0) {
             return res.status(404).json({ message: 'Cash float record not found.' });
@@ -910,12 +1006,13 @@ exports.openShift = async (req, res) => {
             // If existing shift is in PENDING_REMIT (cashier submitted preliminary closing count)
             // and Admin requested to auto-sign off the pending remittance before opening the new shift
             if (activeShift.status === 'PENDING_REMIT' && (req.body.auto_sign_off_pending || req.body.sign_off_pending_first)) {
-                const numVerifiedCash = Number(activeShift.actual_cash || activeShift.blind_count_entered || activeShift.expected_cash || 0);
-                const expCash = Number(activeShift.expected_cash || 0);
+                const expCash = computeExpectedDrawerCash(activeShift);
+                const numVerifiedCash = Number(activeShift.actual_cash || activeShift.blind_count_entered || expCash || 0);
                 const variance = Math.round((numVerifiedCash - expCash) * 100) / 100;
 
                 await db.query(`
                     UPDATE cash_floats SET
+                        expected_cash = COALESCE(NULLIF(expected_cash, 0), ?),
                         actual_cash = ?,
                         shortage_overage = ?,
                         status = 'COMPLETED',
@@ -927,7 +1024,7 @@ exports.openShift = async (req, res) => {
                         returned_at = COALESCE(returned_at, NOW()),
                         returned_notes = CONCAT(COALESCE(returned_notes, ''), ' | Auto Signed-Off by Admin upon opening new shift')
                     WHERE id = ?
-                `, [numVerifiedCash, variance, currentUserId, currentUsername, activeShift.id]);
+                `, [expCash, numVerifiedCash, variance, currentUserId, currentUsername, activeShift.id]);
 
                 if (activeShift.staff_id) {
                     try {
@@ -1046,7 +1143,8 @@ exports.getActiveShift = async (req, res) => {
                 COALESCE(cf.shift_code, CONCAT('SHIFT-', LPAD(cf.id, 3, '0'))) AS shift_code,
                 COALESCE(cf.starting_cash, cf.total_amount, 0) AS starting_cash,
                 COALESCE(cf.current_cash_balance, cf.starting_cash, cf.total_amount, 0) AS current_cash_balance,
-                COALESCE(cf.expected_cash, cf.current_cash_balance, cf.starting_cash, 0) AS expected_cash,
+                ${LIVE_OR_IMMUTABLE_EXPECTED_SQL} AS expected_cash,
+                cf.shortage_overage AS shortage_overage,
                 COALESCE(cf.gcash_sales, 0) AS gcash_sales,
                 COALESCE(cf.cash_drops, 0) AS cash_drops,
                 COALESCE(cf.petty_cash_expenses, 0) AS petty_cash_expenses,
@@ -1064,7 +1162,8 @@ exports.getActiveShift = async (req, res) => {
                 COALESCE(cf.shift_code, CONCAT('SHIFT-', LPAD(cf.id, 3, '0'))) AS shift_code,
                 COALESCE(cf.starting_cash, cf.total_amount, 0) AS starting_cash,
                 COALESCE(cf.current_cash_balance, cf.starting_cash, cf.total_amount, 0) AS current_cash_balance,
-                COALESCE(cf.expected_cash, cf.current_cash_balance, cf.starting_cash, 0) AS expected_cash,
+                ${LIVE_OR_IMMUTABLE_EXPECTED_SQL} AS expected_cash,
+                cf.shortage_overage AS shortage_overage,
                 COALESCE(cf.gcash_sales, 0) AS gcash_sales,
                 COALESCE(cf.cash_drops, 0) AS cash_drops,
                 COALESCE(cf.petty_cash_expenses, 0) AS petty_cash_expenses,
@@ -1131,7 +1230,8 @@ exports.recordPettyCashExpense = async (req, res) => {
         await ensureCashFloatsTableExists();
         const staffId = req.user.id;
         const staffUsername = req.user.username;
-        const { amount, category, reason } = req.body;
+        const isAdmin = (req.user?.role || '').toLowerCase() === 'admin';
+        const { amount, category, reason, shift_id } = req.body;
 
         const expenseAmount = Math.round(Number(amount) * 100) / 100;
         if (!Number.isFinite(expenseAmount) || expenseAmount <= 0) {
@@ -1141,17 +1241,29 @@ exports.recordPettyCashExpense = async (req, res) => {
             return res.status(400).json({ message: 'Please specify a reason or store item for this petty cash expense.' });
         }
 
-        const [activeFloats] = await db.query(`
-            SELECT * FROM cash_floats
-            WHERE staff_id = ? AND status = 'ACTIVE'
-            ORDER BY assigned_at DESC LIMIT 1 FOR UPDATE
-        `, [staffId]);
+        let floatQuery = "SELECT * FROM cash_floats WHERE status = 'ACTIVE'";
+        const floatParams = [];
+        if (shift_id) {
+            floatQuery += ' AND (id = ? OR staff_id = ?) ORDER BY (id = ?) DESC, assigned_at DESC, id DESC LIMIT 1 FOR UPDATE';
+            floatParams.push(shift_id, shift_id, shift_id);
+        } else {
+            if (!isAdmin) {
+                floatQuery += ' AND staff_id = ?';
+                floatParams.push(staffId);
+            }
+            floatQuery += ' ORDER BY assigned_at DESC, id DESC LIMIT 1 FOR UPDATE';
+        }
+
+        const [activeFloats] = await db.query(floatQuery, floatParams);
 
         if (activeFloats.length === 0) {
             return res.status(400).json({ message: 'No active shift found. Cannot record petty cash expense from a closed register.' });
         }
 
         const activeFloat = activeFloats[0];
+        if (!isAdmin && Number(activeFloat.staff_id) !== Number(staffId)) {
+            return res.status(403).json({ message: 'You can only record petty cash expenses on your own active shift.' });
+        }
         const prevBal = Number(activeFloat.current_cash_balance || 0);
 
         if (expenseAmount > prevBal) {
@@ -1161,14 +1273,16 @@ exports.recordPettyCashExpense = async (req, res) => {
         }
 
         const newBal = Math.round((prevBal - expenseAmount) * 100) / 100;
+        const nextPettyExpenses = Math.round((Number(activeFloat.petty_cash_expenses || 0) + expenseAmount) * 100) / 100;
+        const newExpected = computeFormulaExpectedCash({ ...activeFloat, petty_cash_expenses: nextPettyExpenses });
 
         await db.query(`
             UPDATE cash_floats SET
                 current_cash_balance = ?,
                 expected_cash = ?,
-                petty_cash_expenses = COALESCE(petty_cash_expenses, 0) + ?
+                petty_cash_expenses = ?
             WHERE id = ?
-        `, [newBal, newBal, expenseAmount, activeFloat.id]);
+        `, [newBal, newExpected, nextPettyExpenses, activeFloat.id]);
 
         const fullNotes = `[${category || 'Store Expense'}] ${reason.trim()}`;
 
@@ -1245,20 +1359,19 @@ exports.closeShiftBlindCount = async (req, res) => {
         const params = [];
 
         if (shift_id) {
-            query += ' AND (id = ? OR staff_id = ?)';
-            params.push(shift_id, shift_id);
+            query += ' AND (id = ? OR staff_id = ?) ORDER BY (id = ?) DESC, assigned_at DESC, id DESC LIMIT 1 FOR UPDATE';
+            params.push(shift_id, shift_id, shift_id);
         } else {
-            query += ' AND staff_id = ?';
+            query += ' AND staff_id = ? ORDER BY assigned_at DESC, id DESC LIMIT 1 FOR UPDATE';
             params.push(staffId);
         }
 
-        query += ' ORDER BY assigned_at DESC LIMIT 1 FOR UPDATE';
-
         let [records] = await db.query(query, params);
         if (records.length === 0) {
+            const lookupId = shift_id || staffId;
             const [fallback] = await db.query(
-                'SELECT * FROM cash_floats WHERE (id = ? OR staff_id = ?) ORDER BY assigned_at DESC LIMIT 1',
-                [shift_id || staffId, shift_id || staffId]
+                'SELECT * FROM cash_floats WHERE (id = ? OR staff_id = ?) ORDER BY (id = ?) DESC, assigned_at DESC, id DESC LIMIT 1',
+                [lookupId, lookupId, lookupId]
             );
             if (fallback.length === 0) {
                 return res.status(404).json({ message: 'No shift found to close.' });
@@ -1517,21 +1630,29 @@ exports.adminSignOff = async (req, res) => {
         const shiftId = req.params.id;
         const { notes, verified_actual_cash } = req.body;
 
-        const [records] = await db.query('SELECT * FROM cash_floats WHERE (id = ? OR staff_id = ?) ORDER BY assigned_at DESC LIMIT 1', [shiftId, shiftId]);
+        const [records] = await db.query(
+            "SELECT * FROM cash_floats WHERE (id = ? OR staff_id = ?) ORDER BY (id = ?) DESC, (status = 'PENDING_REMIT') DESC, assigned_at DESC, id DESC LIMIT 1",
+            [shiftId, shiftId, shiftId]
+        );
         if (records.length === 0) {
             return res.status(404).json({ message: 'Shift record not found.' });
         }
 
         const shift = records[0];
+        if (shift.status === 'COMPLETED' && Number(shift.admin_signed_off) === 1) {
+            return res.status(400).json({ message: `Shift ${shift.shift_code || shift.id} is already signed off.` });
+        }
+
+        const expectedCash = computeExpectedDrawerCash(shift);
         const numVerifiedCash = (verified_actual_cash !== undefined && verified_actual_cash !== null && verified_actual_cash !== '')
             ? Number(verified_actual_cash)
-            : Number(shift.actual_cash || shift.blind_count_entered || shift.expected_cash || 0);
+            : Number(shift.actual_cash || shift.blind_count_entered || expectedCash || 0);
 
-        const expectedCash = Number(shift.expected_cash || 0);
         const finalVariance = Math.round((numVerifiedCash - expectedCash) * 100) / 100;
 
         await db.query(`
             UPDATE cash_floats SET
+                expected_cash = COALESCE(NULLIF(expected_cash, 0), ?),
                 actual_cash = ?,
                 shortage_overage = ?,
                 status = 'COMPLETED',
@@ -1543,7 +1664,7 @@ exports.adminSignOff = async (req, res) => {
                 returned_at = COALESCE(returned_at, NOW()),
                 returned_notes = CONCAT(COALESCE(returned_notes, ''), ' | Admin Sign-Off: ', ?)
             WHERE id = ?
-        `, [numVerifiedCash, finalVariance, adminId, adminUsername, notes || 'Verified and signed off by Admin', shift.id]);
+        `, [expectedCash, numVerifiedCash, finalVariance, adminId, adminUsername, notes || 'Verified and signed off by Admin', shift.id]);
 
         // Update staff login status upon Admin sign-off
         if (shift.staff_id) {
@@ -1576,22 +1697,23 @@ exports.signOffPendingShift = async (req, res) => {
         const { notes, verified_actual_cash } = req.body || {};
 
         const [records] = await db.query(
-            "SELECT * FROM cash_floats WHERE status = 'PENDING_REMIT' OR (status = 'COMPLETED' AND admin_signed_off = 0) ORDER BY assigned_at DESC LIMIT 1"
+            "SELECT * FROM cash_floats WHERE status = 'PENDING_REMIT' OR (status = 'COMPLETED' AND admin_signed_off = 0) ORDER BY (status = 'PENDING_REMIT') DESC, assigned_at DESC, id DESC LIMIT 1"
         );
         if (records.length === 0) {
             return res.status(404).json({ message: 'No pending remittance shifts waiting for sign-off.' });
         }
 
         const shift = records[0];
+        const expectedCash = computeExpectedDrawerCash(shift);
         const numVerifiedCash = (verified_actual_cash !== undefined && verified_actual_cash !== null && verified_actual_cash !== '')
             ? Number(verified_actual_cash)
-            : Number(shift.actual_cash || shift.blind_count_entered || shift.expected_cash || 0);
+            : Number(shift.actual_cash || shift.blind_count_entered || expectedCash || 0);
 
-        const expectedCash = Number(shift.expected_cash || 0);
         const finalVariance = Math.round((numVerifiedCash - expectedCash) * 100) / 100;
 
         await db.query(`
             UPDATE cash_floats SET
+                expected_cash = COALESCE(NULLIF(expected_cash, 0), ?),
                 actual_cash = ?,
                 shortage_overage = ?,
                 status = 'COMPLETED',
@@ -1603,7 +1725,7 @@ exports.signOffPendingShift = async (req, res) => {
                 returned_at = COALESCE(returned_at, NOW()),
                 returned_notes = CONCAT(COALESCE(returned_notes, ''), ' | Admin Sign-Off: ', ?)
             WHERE id = ?
-        `, [numVerifiedCash, finalVariance, adminId, adminUsername, notes || 'Verified and signed off by Admin', shift.id]);
+        `, [expectedCash, numVerifiedCash, finalVariance, adminId, adminUsername, notes || 'Verified and signed off by Admin', shift.id]);
 
         if (shift.staff_id) {
             try {
@@ -1630,7 +1752,7 @@ exports.cancelShift = async (req, res) => {
     try {
         await ensureCashFloatsTableExists();
         const shiftId = req.params.id;
-        const [records] = await db.query('SELECT * FROM cash_floats WHERE (id = ? OR staff_id = ?) ORDER BY assigned_at DESC LIMIT 1', [shiftId, shiftId]);
+        const [records] = await db.query('SELECT * FROM cash_floats WHERE (id = ? OR staff_id = ?) ORDER BY (id = ?) DESC, assigned_at DESC, id DESC LIMIT 1', [shiftId, shiftId, shiftId]);
         if (records.length === 0) {
             return res.status(404).json({ message: 'Shift not found.' });
         }
@@ -1683,15 +1805,18 @@ exports.reopenShift = async (req, res) => {
     try {
         await ensureCashFloatsTableExists();
         const shiftId = req.params.id;
-        const [records] = await db.query('SELECT * FROM cash_floats WHERE (id = ? OR staff_id = ?) ORDER BY assigned_at DESC LIMIT 1', [shiftId, shiftId]);
+        const [records] = await db.query('SELECT * FROM cash_floats WHERE (id = ? OR staff_id = ?) ORDER BY (id = ?) DESC, assigned_at DESC, id DESC LIMIT 1', [shiftId, shiftId, shiftId]);
         if (records.length === 0) {
             return res.status(404).json({ message: 'Shift not found.' });
         }
         const shift = records[0];
 
+        const restoredExpectedCash = computeFormulaExpectedCash(shift);
+
         await db.query(`
             UPDATE cash_floats SET
                 status = 'ACTIVE',
+                expected_cash = ?,
                 completed_at = NULL,
                 returned_at = NULL,
                 actual_cash = NULL,
@@ -1702,7 +1827,7 @@ exports.reopenShift = async (req, res) => {
                 reopen_reason = NULL,
                 reconciliation_notes = CONCAT(COALESCE(reconciliation_notes, ''), ' | Reopened by Admin')
             WHERE id = ?
-        `, [shift.id]);
+        `, [restoredExpectedCash, shift.id]);
 
         return res.json({
             success: true,
@@ -1776,8 +1901,8 @@ exports.logCashDrop = async (req, res) => {
         }
 
         const [records] = await db.query(
-            "SELECT * FROM cash_floats WHERE (id = ? OR staff_id = ?) AND (status = 'ACTIVE' OR status = 'PENDING_REMIT') ORDER BY assigned_at DESC LIMIT 1 FOR UPDATE",
-            [shiftId, shiftId]
+            "SELECT * FROM cash_floats WHERE (id = ? OR staff_id = ?) AND (status = 'ACTIVE' OR status = 'PENDING_REMIT') ORDER BY (id = ?) DESC, assigned_at DESC, id DESC LIMIT 1 FOR UPDATE",
+            [shiftId, shiftId, shiftId]
         );
         if (records.length === 0) {
             return res.status(404).json({ message: 'Active shift not found.' });
@@ -1802,14 +1927,16 @@ exports.logCashDrop = async (req, res) => {
 
         const newBalance = Math.round((currentBalance - dropAmount) * 100) / 100;
         const newDrops = Math.round((Number(shift.cash_drops || 0) + dropAmount) * 100) / 100;
+        const newExpected = computeFormulaExpectedCash({ ...shift, cash_drops: newDrops });
 
         await db.query(`
             UPDATE cash_floats SET
                 current_cash_balance = ?,
+                expected_cash = ?,
                 cash_drops = ?,
                 notes = CONCAT(COALESCE(notes, ''), ' | Cash Drop: -₱', ?, ' (', ?, ')')
             WHERE id = ?
-        `, [newBalance, newDrops, dropAmount.toFixed(2), notes || 'Mid-shift safe remittance', shift.id]);
+        `, [newBalance, newExpected, newDrops, dropAmount.toFixed(2), notes || 'Mid-shift safe remittance', shift.id]);
 
         await logCashMovement(db, {
             cashFloatId: shift.id,

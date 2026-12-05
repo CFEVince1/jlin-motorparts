@@ -2,10 +2,42 @@
 
 export const formatCurrency = (amount) => {
     const numeric = typeof amount === 'number' ? amount : Number(amount) || 0;
-    return `₱${numeric.toLocaleString('en-US', {
+    const sign = numeric < 0 ? '-' : '';
+    return `${sign}₱${Math.abs(numeric).toLocaleString('en-US', {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2
     })}`;
+};
+
+export const formatShortDate = (raw) => {
+    if (!raw) return '-';
+    const str = String(raw).trim();
+    const dateOnlyMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (dateOnlyMatch) {
+        const [, year, month, day] = dateOnlyMatch;
+        const localDate = new Date(Number(year), Number(month) - 1, Number(day));
+        return localDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    }
+    const parsed = new Date(str);
+    if (Number.isNaN(parsed.getTime())) return str;
+    return parsed.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+};
+
+export const formatRoleLabel = (role) => {
+    const normalized = String(role || '').trim().toLowerCase();
+    if (normalized === 'admin' || normalized === 'owner') return 'Admin';
+    return 'Cashier / Staff';
+};
+
+export const formatShortOrderNo = (raw) => {
+    if (!raw) return '-';
+    let str = String(raw).trim();
+    str = str.replace(/^SO-\d{4}-/i, 'SO-');
+    str = str.replace(/^PO-\d{4}-/i, 'PO-');
+    str = str.replace(/^SO-GC-0*(\d+)/i, (_, p1) => `SO-GC${p1.padStart(2, '0')}`);
+    str = str.replace(/^SO-BAL-0*(\d+)/i, (_, p1) => `SO-BAL${p1.padStart(2, '0')}`);
+    str = str.replace(/^PO-COD-0*(\d+)/i, (_, p1) => `PO-COD${p1.padStart(2, '0')}`);
+    return str;
 };
 
 export const formatAuditDate = (dateString) => {
@@ -47,4 +79,18 @@ export const isValidGcashReference = (val) => {
     if (!val) return false;
     const digits = String(val).replace(/\D/g, '');
     return digits.length === 13;
+};
+
+/**
+ * Only permits safe http:// or https:// external URLs for anchor href rendering.
+ */
+export const safeExternalUrl = (raw) => {
+    if (!raw || typeof raw !== 'string') return null;
+    const trimmed = raw.trim();
+    try {
+        const parsed = new URL(trimmed);
+        return (parsed.protocol === 'http:' || parsed.protocol === 'https:') ? parsed.href : null;
+    } catch {
+        return null;
+    }
 };

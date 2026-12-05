@@ -340,7 +340,7 @@ export const getShortBrand = (rawBrand) => {
  * - "PO-2026-0012" -> "PO-0012"
  */
 export const formatLedgerReference = (rawRef) => {
-  if (!rawRef || typeof rawRef !== 'string') return '—';
+  if (!rawRef || typeof rawRef !== 'string') return '-';
   let clean = rawRef.trim();
   clean = clean.replace(/^(SO|PO)-\d{4}-/i, '$1-');
   clean = clean.replace(/^(SO|PO)-/i, '$1-');

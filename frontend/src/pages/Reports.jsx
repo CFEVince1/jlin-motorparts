@@ -30,7 +30,7 @@ import {
     Building2,
     Boxes
 } from 'lucide-react';
-import { formatCurrency, formatAuditDate } from '../utils/formatters';
+import { formatCurrency, formatAuditDate, formatShortDate, formatShortOrderNo } from '../utils/formatters';
 import { getLedgerCategoryCode, getCategoryBadgeMeta, getShortBrand } from '../utils/categoryTaxonomy';
 
 const TABS = [
@@ -734,7 +734,7 @@ export const Reports = () => {
                                             <tr key={idx} style={{ borderBottom: '1px solid var(--border)' }}>
                                                 {/* 1. Date / Shift */}
                                                 <td style={{ padding: '10px 12px', fontWeight: 600 }}>
-                                                    {formatAuditDate(s.shift_date)}
+                                                    {formatShortDate(s.shift_date)}
                                                 </td>
 
                                                 {/* 2. Cashier */}
@@ -990,7 +990,7 @@ export const Reports = () => {
                                 Supplier Truck Payouts
                             </div>
                             <div style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--danger)' }}>
-                                -{formatCurrency(cashflowData?.summary?.supplier_truck_payouts || 0)}
+                                -{formatCurrency(Math.abs(cashflowData?.summary?.supplier_truck_payouts || 0))}
                             </div>
                             <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '4px' }}>
                                 {cashflowData?.summary?.deliveries_count || 0} Truck Deliveries Paid on Arrival
@@ -1003,7 +1003,7 @@ export const Reports = () => {
                                 Shop Operating Expenses
                             </div>
                             <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#f59e0b' }}>
-                                -{formatCurrency(cashflowData?.summary?.shop_operating_expenses || 0)}
+                                -{formatCurrency(Math.abs(cashflowData?.summary?.shop_operating_expenses || 0))}
                             </div>
                             <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '4px' }}>
                                 Rent, utilities, packaging & petty cash
@@ -1031,7 +1031,7 @@ export const Reports = () => {
                                 Unified Cash Flow & Expense Ledger
                             </h3>
                             <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: '2px 0 0 0' }}>
-                                Chronological ledger combining POS sales remittances, supplier truck cash payouts, and store expenses.
+                                Chronological ledger combining POS retail sales, supplier truck cash payouts, and store expenses.
                             </p>
                         </div>
 
@@ -1068,7 +1068,7 @@ export const Reports = () => {
                                                     <td style={{ padding: '10px 10px' }}>
                                                         {entry.flow_type === 'INFLOW_SALES' && (
                                                             <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '2px 8px', borderRadius: '4px', background: 'rgba(16, 185, 129, 0.15)', color: 'var(--primary)' }}>
-                                                                🟢 Shift Remittance In
+                                                                🟢 {entry.type_badge || 'POS Retail Sale'}
                                                             </span>
                                                         )}
                                                         {entry.flow_type === 'OUTFLOW_SUPPLIER' && (
@@ -1085,7 +1085,7 @@ export const Reports = () => {
 
                                                     {/* 3. Reference # */}
                                                     <td style={{ padding: '10px 10px', fontFamily: 'monospace', fontWeight: 600 }}>
-                                                        {entry.reference_no}
+                                                        {formatShortOrderNo(entry.reference_no)}
                                                     </td>
 
                                                     {/* 4. Description / Supplier */}
@@ -1453,7 +1453,7 @@ export const Reports = () => {
                                             ) : (
                                                 (salesProfitData?.sales_transactions || []).map((t, idx) => (
                                                     <tr key={idx} style={{ borderBottom: '1px solid #e5e7eb' }}>
-                                                        <td style={{ padding: '8px', fontFamily: 'monospace', fontWeight: 700, color: '#111827' }}>{t.order_number}</td>
+                                                        <td style={{ padding: '8px', fontFamily: 'monospace', fontWeight: 700, color: '#111827' }}>{formatShortOrderNo(t.order_number)}</td>
                                                         <td style={{ padding: '8px', color: '#374151' }}>{formatAuditDate(t.sale_date)}</td>
                                                         <td style={{ padding: '8px', color: '#374151' }}>{t.cashier_name}</td>
                                                         <td style={{ padding: '8px', color: '#374151' }}>{t.customer_name || 'Walk-in'}</td>
@@ -1675,7 +1675,7 @@ export const Reports = () => {
                                             ) : (
                                                 (salesProfitData?.daily_shift_summary || []).map((s, idx) => (
                                                     <tr key={idx} style={{ borderBottom: '1px solid #e5e7eb' }}>
-                                                        <td style={{ padding: '8px', fontWeight: 600, color: '#111827' }}>{formatAuditDate(s.shift_date)}</td>
+                                                        <td style={{ padding: '8px', fontWeight: 600, color: '#111827' }}>{formatShortDate(s.shift_date)}</td>
                                                         <td style={{ padding: '8px', color: '#374151' }}>{s.cashier_name}</td>
                                                         <td style={{ padding: '8px', textAlign: 'center', fontWeight: 600 }}>{s.txns_count}</td>
                                                         <td style={{ padding: '8px', textAlign: 'right', color: '#4b5563' }}>{formatCurrency(s.gross_sales)}</td>
@@ -1762,7 +1762,7 @@ export const Reports = () => {
                                         {(salesProfitData?.sales_transactions || []).map((t, idx) => (
                                             <tr key={idx} style={{ borderBottom: '1px solid #e0e0e0' }}>
                                                 <td style={{ padding: '4px', border: '1px solid #cccccc' }}>#{idx + 1}</td>
-                                                <td style={{ padding: '4px', border: '1px solid #cccccc', fontFamily: 'monospace', fontWeight: 'bold' }}>{t.order_number}</td>
+                                                <td style={{ padding: '4px', border: '1px solid #cccccc', fontFamily: 'monospace', fontWeight: 'bold' }}>{formatShortOrderNo(t.order_number)}</td>
                                                 <td style={{ padding: '4px', border: '1px solid #cccccc' }}>{formatAuditDate(t.sale_date)}</td>
                                                 <td style={{ padding: '4px', border: '1px solid #cccccc' }}>{t.cashier_name}</td>
                                                 <td style={{ padding: '4px', border: '1px solid #cccccc' }}>{t.customer_name || 'Walk-in'}</td>
@@ -1952,7 +1952,7 @@ export const Reports = () => {
                                         {(salesProfitData?.daily_shift_summary || []).map((s, idx) => (
                                             <tr key={idx} style={{ borderBottom: '1px solid #e0e0e0' }}>
                                                 <td style={{ padding: '4px', border: '1px solid #cccccc' }}>#{idx + 1}</td>
-                                                <td style={{ padding: '4px', border: '1px solid #cccccc', fontWeight: 'bold' }}>{formatAuditDate(s.shift_date)}</td>
+                                                <td style={{ padding: '4px', border: '1px solid #cccccc', fontWeight: 'bold' }}>{formatShortDate(s.shift_date)}</td>
                                                 <td style={{ padding: '4px', border: '1px solid #cccccc' }}>{s.cashier_name}</td>
                                                 <td style={{ padding: '4px', border: '1px solid #cccccc', textAlign: 'center', fontWeight: 'bold' }}>{s.txns_count}</td>
                                                 <td style={{ padding: '4px', border: '1px solid #cccccc', textAlign: 'right' }}>{formatCurrency(s.gross_sales)}</td>

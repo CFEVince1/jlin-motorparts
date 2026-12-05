@@ -3,6 +3,7 @@ import { X, History, FileText, ArrowUpRight, ArrowDownRight, RefreshCw } from 'l
 import api from '../services/api';
 import toast from 'react-hot-toast';
 import { formatAuditDate } from '../utils/formatters';
+import { useEscapeKey } from '../utils/useEscapeKey';
 
 /**
  * ItemLedgerDrawer Component (Stock Card History)
@@ -21,6 +22,7 @@ export const ItemLedgerDrawer = ({
   const [loading, setLoading] = useState(false);
 
   const itemId = product?.id || product?.product_id;
+  useEscapeKey(Boolean(isOpen && product && !asPanel), onClose);
 
   const fetchLedger = async () => {
     if (!itemId) return;
@@ -150,9 +152,10 @@ export const ItemLedgerDrawer = ({
             onClick={fetchLedger}
             className="btn-secondary"
             style={{ padding: '6px 10px', height: '34px', borderRadius: '8px', cursor: 'pointer' }}
+            aria-label="Refresh stock movement history"
             title="Refresh history"
           >
-            <RefreshCw size={14} />
+            <RefreshCw size={14} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -302,7 +305,12 @@ export const ItemLedgerDrawer = ({
   }
 
   return (
-    <div className="receipt-overlay no-print" style={{
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Stock Movement History"
+      className="receipt-overlay no-print"
+      style={{
       position: 'fixed',
       inset: 0,
       background: 'rgba(0,0,0,0.6)',

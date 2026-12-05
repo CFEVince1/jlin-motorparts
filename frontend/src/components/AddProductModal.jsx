@@ -3,6 +3,7 @@ import { Package, X, Plus, AlertTriangle, Layers, Tag, DollarSign, MapPin, Hash,
 import api from '../services/api';
 import toast from 'react-hot-toast';
 import { AuthContext } from '../context/AuthContextValue';
+import { useEscapeKey } from '../utils/useEscapeKey';
 
 import { MOTORCYCLE_CATEGORIES, CANONICAL_6_CATEGORIES } from '../utils/categoryTaxonomy';
 
@@ -78,8 +79,8 @@ export const AddProductModal = ({
 }) => {
   const { user } = useContext(AuthContext);
   const isAdmin = user?.role === 'admin';
+  useEscapeKey(Boolean(isAdmin && isOpen && !asPanel), onClose);
 
-  if (!isAdmin || !isOpen) return null;
   const [formData, setFormData] = useState({
     name: '',
     part_number: '',
@@ -106,7 +107,7 @@ export const AddProductModal = ({
   const [partNumberMessage, setPartNumberMessage] = useState('');
 
   useEffect(() => {
-    if (isOpen) {
+    if (isAdmin && isOpen) {
       const initialCat = initialCategory || 'Engine';
       const initialBrand = '';
 
@@ -146,7 +147,7 @@ export const AddProductModal = ({
           console.error('Failed to load suppliers in modal', err);
         });
     }
-  }, [isOpen, initialCategory, defaultSupplierId, defaultReferenceNo]);
+  }, [isAdmin, isOpen, initialCategory, defaultSupplierId, defaultReferenceNo]);
 
   const handlePartNumberChange = (rawVal) => {
     const sanitized = rawVal.toUpperCase().replace(/\s+/g, '-');
@@ -192,7 +193,7 @@ export const AddProductModal = ({
 
   // Debounced backend validation for Part Number
   useEffect(() => {
-    if (partNumberStatus !== 'validating' || !formData.part_number) return;
+    if (!isAdmin || !isOpen || partNumberStatus !== 'validating' || !formData.part_number) return;
 
     const timer = setTimeout(async () => {
       try {
@@ -216,11 +217,7 @@ export const AddProductModal = ({
     }, 350);
 
     return () => clearTimeout(timer);
-  }, [formData.part_number, partNumberStatus]);
-
-
-
-  if (!isOpen) return null;
+  }, [isAdmin, isOpen, formData.part_number, partNumberStatus]);
 
   // Handle pricing and markup synchronization
   const handleCostChange = (val) => {
@@ -286,6 +283,8 @@ export const AddProductModal = ({
     if (!formData.supplier_id) return null;
     return suppliers.find(s => String(s.id) === String(formData.supplier_id)) || null;
   }, [suppliers, formData.supplier_id]);
+
+  if (!isAdmin || !isOpen) return null;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -401,7 +400,7 @@ export const AddProductModal = ({
         backgroundColor: 'var(--surface, #18181b)',
         border: '1.5px solid var(--primary, #10b981)',
         borderRadius: '16px',
-        boxShadow: '0 8px 30px rgba(16, 185, 129, 0.12)',
+        boxShadow: 'var(--glass-shadow)',
         overflow: 'hidden',
         marginBottom: '24px'
       } : {
@@ -804,9 +803,9 @@ export const AddProductModal = ({
 
                 <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)', flex: '1 1 250px' }}>
                   {formData.is_serialized ? (
-                    <>💡 <strong>Serialized:</strong> Each unit tracked with a unique serial number (e.g. ECU, engine blocks). Stock increases as units are received.</>
+                    <><strong>Serialized:</strong> Each unit tracked with a unique serial number (e.g. ECU, engine blocks). Stock increases as units are received.</>
                   ) : (
-                    <>💡 <strong>Non-Serialized:</strong> Tracked in bulk quantity (e.g. spark plugs, brake pads, fluids). Stock replenished via Stock-In.</>
+                    <><strong>Non-Serialized:</strong> Tracked in bulk quantity (e.g. spark plugs, brake pads, fluids). Stock replenished via Stock-In.</>
                   )}
                 </span>
               </div>
@@ -891,7 +890,7 @@ export const AddProductModal = ({
                 flexWrap: 'wrap'
               }}>
                 <span style={{ color: 'var(--text-main)', fontWeight: 600 }}>
-                  🏢 {selectedSupplierObj.name}
+                  {selectedSupplierObj.name}
                 </span>
                 {selectedSupplierObj.fb_page_name && (
                   <span style={{ color: '#1877f2', fontWeight: 600 }}>
@@ -962,6 +961,10 @@ export const AddProductModal = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Add New Product"
+      className="no-print"
       style={{
         position: 'fixed',
         inset: 0,

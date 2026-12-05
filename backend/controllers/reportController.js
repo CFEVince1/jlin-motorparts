@@ -17,6 +17,57 @@ const getPhilippineMonth = () => {
     return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit' }).format(new Date());
 };
 
+const NON_VOIDED_SALE_SQL = "(s.status IS NULL OR LOWER(s.status) != 'voided') AND s.voided_at IS NULL";
+const ITEM_UNIT_COST_SQL = "COALESCE(NULLIF(si.unit_cost_snapshot, 0), NULLIF(si.cost_price, 0), p.cost_price, 0)";
+const PAYMENT_CASH_AMOUNT_SQL = "CASE WHEN LOWER(s.payment_method) = 'cash' THEN s.total_amount WHEN LOWER(s.payment_method) = 'split' THEN COALESCE(s.cash_amount, 0) ELSE 0 END";
+const PAYMENT_GCASH_AMOUNT_SQL = "CASE WHEN LOWER(s.payment_method) = 'gcash' THEN s.total_amount WHEN LOWER(s.payment_method) = 'split' THEN COALESCE(s.gcash_amount, 0) ELSE 0 END";
+
+async function computePeriodSalesAndCogs(dateCondition, params = [], extraWhereSql = '') {
+    const whereSql = `${dateCondition} ${extraWhereSql} AND ${NON_VOIDED_SALE_SQL}`;
+    const [salesRows] = await db.query(`
+        SELECT
+            COUNT(DISTINCT s.id) AS total_transactions,
+            COALESCE(SUM(COALESCE(NULLIF(s.subtotal_amount, 0), s.total_amount + COALESCE(s.discount_amount, 0))), 0) AS gross_revenue,
+            COALESCE(SUM(s.total_amount), 0) AS net_retail_sales,
+            COALESCE(SUM(COALESCE(s.discount_amount, 0)), 0) AS total_discounts,
+            COUNT(DISTINCT CASE WHEN s.discount_amount > 0 THEN s.id END) AS discount_count,
+            COUNT(DISTINCT CASE WHEN LOWER(s.payment_method) = 'cash' OR (LOWER(s.payment_method) = 'split' AND COALESCE(s.cash_amount, 0) > 0) THEN s.id END) AS cash_count,
+            COALESCE(SUM(${PAYMENT_CASH_AMOUNT_SQL}), 0) AS cash_revenue,
+            COUNT(DISTINCT CASE WHEN LOWER(s.payment_method) = 'gcash' OR (LOWER(s.payment_method) = 'split' AND COALESCE(s.gcash_amount, 0) > 0) THEN s.id END) AS gcash_count,
+            COALESCE(SUM(${PAYMENT_GCASH_AMOUNT_SQL}), 0) AS gcash_revenue
+        FROM sales s
+        WHERE ${whereSql}
+    `, params);
+
+    const [cogsRows] = await db.query(`
+        SELECT
+            COALESCE(SUM(${ITEM_UNIT_COST_SQL} * si.quantity), 0) AS active_cogs
+        FROM sale_items si
+        JOIN sales s ON s.id = si.sale_id
+        LEFT JOIN products p ON si.product_id = p.id
+        WHERE ${whereSql}
+    `, params);
+
+    const row = salesRows[0] || {};
+    const netRetailSales = Number(row.net_retail_sales || 0);
+    const activeCogs = Number(cogsRows[0]?.active_cogs || 0);
+    const grossProfit = Math.round((netRetailSales - activeCogs) * 100) / 100;
+
+    return {
+        total_transactions: Number(row.total_transactions || 0),
+        gross_revenue: Number(row.gross_revenue || 0),
+        net_retail_sales: netRetailSales,
+        active_cogs: activeCogs,
+        gross_profit: grossProfit,
+        total_discounts: Number(row.total_discounts || 0),
+        discount_count: Number(row.discount_count || 0),
+        cash_count: Number(row.cash_count || 0),
+        cash_revenue: Number(row.cash_revenue || 0),
+        gcash_count: Number(row.gcash_count || 0),
+        gcash_revenue: Number(row.gcash_revenue || 0)
+    };
+}
+
 const buildDateAndUserFilters = (req, tableAlias = 's') => {
     const { startDate, endDate, period, date, month, year } = req.query;
     const where = [];
@@ -188,63 +239,8 @@ exports.getDashboardSummary = async (req, res) => {
             userParams.push(req.user.id);
         }
 
-        // 1. Sales & Transactions (excluding voided sales)
-        const [salesData] = await db.query(`
-            SELECT
-                COUNT(DISTINCT s.id) AS total_transactions,
-                COALESCE(SUM(s.total_amount), 0) AS total_revenue
-            FROM sales s
-            WHERE ${dateCondition} ${userCondition}
-              AND (s.status IS NULL OR s.status NOT IN ('VOIDED', 'voided'))
-              AND s.voided_at IS NULL
-        `, [...dateParams, ...userParams]);
-
-        // 2. Gross & Net Profit (Revenue - COGS - Discounts)
-        const [profitData] = await db.query(`
-            SELECT
-                COALESCE(SUM((si.price - COALESCE(NULLIF(si.cost_price, 0), p.cost_price, 0)) * si.quantity), 0) AS gross_profit
-            FROM sale_items si
-            JOIN sales s ON s.id = si.sale_id
-            LEFT JOIN products p ON si.product_id = p.id
-            WHERE ${dateCondition} ${userCondition}
-              AND (s.status IS NULL OR s.status NOT IN ('VOIDED', 'voided'))
-              AND s.voided_at IS NULL
-        `, [...dateParams, ...userParams]);
-
-        const [discountData] = await db.query(`
-            SELECT
-                COUNT(DISTINCT CASE WHEN s.discount_amount > 0 THEN s.id END) AS discount_count,
-                COALESCE(SUM(s.discount_amount), 0) AS total_discounts
-            FROM sales s
-            WHERE ${dateCondition} ${userCondition}
-              AND (s.status IS NULL OR s.status NOT IN ('VOIDED', 'voided'))
-              AND s.voided_at IS NULL
-        `, [...dateParams, ...userParams]);
-
-        // Payment Breakdown: Cash vs GCash vs Split
-        const [paymentBreakdown] = await db.query(`
-            SELECT
-                COUNT(DISTINCT CASE WHEN LOWER(s.payment_method) = 'cash' OR (LOWER(s.payment_method) = 'split' AND COALESCE(s.cash_amount, 0) > 0) THEN s.id END) AS cash_transactions,
-                COALESCE(SUM(
-                    CASE 
-                        WHEN LOWER(s.payment_method) = 'cash' THEN s.total_amount
-                        WHEN LOWER(s.payment_method) = 'split' THEN COALESCE(s.cash_amount, 0)
-                        ELSE 0
-                    END
-                ), 0) AS cash_revenue,
-                COUNT(DISTINCT CASE WHEN LOWER(s.payment_method) = 'gcash' OR (LOWER(s.payment_method) = 'split' AND COALESCE(s.gcash_amount, 0) > 0) THEN s.id END) AS gcash_transactions,
-                COALESCE(SUM(
-                    CASE 
-                        WHEN LOWER(s.payment_method) = 'gcash' THEN s.total_amount
-                        WHEN LOWER(s.payment_method) = 'split' THEN COALESCE(s.gcash_amount, 0)
-                        ELSE 0
-                    END
-                ), 0) AS gcash_revenue
-            FROM sales s
-            WHERE ${dateCondition} ${userCondition}
-              AND (s.status IS NULL OR s.status NOT IN ('VOIDED', 'voided'))
-              AND s.voided_at IS NULL
-        `, [...dateParams, ...userParams]);
+        // 1 & 2. Sales, COGS, Discounts & Payment Breakdown via shared accounting helper (excluding voided sales)
+        const periodMetrics = await computePeriodSalesAndCogs(dateCondition, [...dateParams, ...userParams], userCondition);
 
         // 3. Voided Sales in timeframe
         const voidDateCondition = `(
@@ -297,21 +293,20 @@ exports.getDashboardSummary = async (req, res) => {
         `);
         const lowStockCount = Number(lowStockData[0]?.low_stock_count || 0);
 
-        const totalRevenue = Number(salesData[0]?.total_revenue || 0);
-        const totalTransactions = Number(salesData[0]?.total_transactions || 0);
-        const rawGrossProfit = Number(profitData[0]?.gross_profit || 0);
-        const totalDiscounts = Number(discountData[0]?.total_discounts || 0);
-        const grossProfit = Math.max(0, rawGrossProfit - totalDiscounts);
-        const netProfit = Math.max(0, grossProfit - returnAmount);
+        const totalRevenue = periodMetrics.net_retail_sales;
+        const totalTransactions = periodMetrics.total_transactions;
+        const totalDiscounts = periodMetrics.total_discounts;
+        const grossProfit = periodMetrics.gross_profit;
+        const netProfit = Math.round((grossProfit - returnAmount) * 100) / 100;
 
-        const cashRevenue = Number(paymentBreakdown[0]?.cash_revenue || 0);
-        const cashTransactions = Number(paymentBreakdown[0]?.cash_transactions || 0);
-        const gcashRevenue = Number(paymentBreakdown[0]?.gcash_revenue || 0);
-        const gcashTransactions = Number(paymentBreakdown[0]?.gcash_transactions || 0);
+        const cashRevenue = periodMetrics.cash_revenue;
+        const cashTransactions = periodMetrics.cash_count;
+        const gcashRevenue = periodMetrics.gcash_revenue;
+        const gcashTransactions = periodMetrics.gcash_count;
 
         const profitRatio = totalRevenue > 0 ? (netProfit / totalRevenue) : 0;
-        const cashProfit = Math.max(0, Math.round(cashRevenue * profitRatio * 100) / 100);
-        const gcashProfit = Math.max(0, Math.round(gcashRevenue * profitRatio * 100) / 100);
+        const cashProfit = Math.round(cashRevenue * profitRatio * 100) / 100;
+        const gcashProfit = Math.round(gcashRevenue * profitRatio * 100) / 100;
 
         res.json({
             success: true,
@@ -339,7 +334,7 @@ exports.getDashboardSummary = async (req, res) => {
                 total_amount: voidAmount + returnAmount
             },
             discounts: {
-                discount_count: Number(discountData[0]?.discount_count || 0),
+                discount_count: periodMetrics.discount_count,
                 total_discounts: totalDiscounts
             },
             low_stock_count: lowStockCount
@@ -980,41 +975,17 @@ exports.getSalesNetProfitReport = async (req, res) => {
         const returnsDateCondition = buildReportDateCondition('cr', 'return_date', timeframe, startDate, endDate, returnsParams);
         const ordersDateCondition = buildReportDateCondition('so', 'order_date', timeframe, startDate, endDate, supplierParams);
 
-        // 1. Gross Revenue, Transactions, and Cash vs. GCash Breakdown
-        const [salesRows] = await db.query(`
-            SELECT 
-                COALESCE(SUM(COALESCE(NULLIF(s.subtotal_amount, 0), s.total_amount + COALESCE(s.discount_amount, 0))), 0) AS gross_revenue,
-                COALESCE(SUM(s.total_amount), 0) AS net_sales_collected,
-                COALESCE(SUM(s.discount_amount), 0) AS total_discounts,
-                COUNT(s.id) AS total_transactions,
-                COALESCE(SUM(CASE WHEN LOWER(s.payment_method) = 'cash' THEN s.total_amount ELSE 0 END), 0) AS cash_revenue,
-                COALESCE(SUM(CASE WHEN LOWER(s.payment_method) = 'cash' THEN 1 ELSE 0 END), 0) AS cash_count,
-                COALESCE(SUM(CASE WHEN LOWER(s.payment_method) = 'gcash' THEN s.total_amount ELSE 0 END), 0) AS gcash_revenue,
-                COALESCE(SUM(CASE WHEN LOWER(s.payment_method) = 'gcash' THEN 1 ELSE 0 END), 0) AS gcash_count
-            FROM sales s
-            WHERE ${salesDateCondition}
-        `, salesParams);
-
-        const grossRevenue = Number(salesRows[0]?.gross_revenue || 0);
-        const netSalesCollected = Number(salesRows[0]?.net_sales_collected || 0);
-        const totalDiscounts = Number(salesRows[0]?.total_discounts || 0);
-        const totalTransactions = Number(salesRows[0]?.total_transactions || 0);
-        const cashRevenue = Number(salesRows[0]?.cash_revenue || 0);
-        const cashCount = Number(salesRows[0]?.cash_count || 0);
-        const gcashRevenue = Number(salesRows[0]?.gcash_revenue || 0);
-        const gcashCount = Number(salesRows[0]?.gcash_count || 0);
-
-        // 2. Total Cost of Sold Items (COGS)
-        const [cogsRows] = await db.query(`
-            SELECT 
-                COALESCE(SUM(COALESCE(NULLIF(si.unit_cost_snapshot, 0), NULLIF(si.cost_price, 0), p.cost_price, 0) * si.quantity), 0) AS issued_cogs
-            FROM sale_items si
-            JOIN sales s ON si.sale_id = s.id
-            LEFT JOIN products p ON si.product_id = p.id
-            WHERE ${salesDateCondition}
-        `, salesParams);
-
-        const issuedCOGS = Number(cogsRows[0]?.issued_cogs || 0);
+        // 1 & 2. Gross Revenue, Transactions, Cash vs GCash Breakdown & COGS via shared accounting helper (excluding voided sales)
+        const periodMetrics = await computePeriodSalesAndCogs(salesDateCondition, salesParams);
+        const grossRevenue = periodMetrics.gross_revenue;
+        const netSalesCollected = periodMetrics.net_retail_sales;
+        const totalDiscounts = periodMetrics.total_discounts;
+        const totalTransactions = periodMetrics.total_transactions;
+        const cashRevenue = periodMetrics.cash_revenue;
+        const cashCount = periodMetrics.cash_count;
+        const gcashRevenue = periodMetrics.gcash_revenue;
+        const gcashCount = periodMetrics.gcash_count;
+        const issuedCOGS = periodMetrics.active_cogs;
 
         // 3. Customer Returns, Sales Reversals & Return Losses
         const salesReversals = 0;
@@ -1085,13 +1056,13 @@ exports.getSalesNetProfitReport = async (req, res) => {
                 u.id AS cashier_id,
                 COALESCE(u.full_name, u.username, 'Admin') AS cashier_name,
                 u.role,
-                COUNT(s.id) AS transaction_count,
-                COALESCE(SUM(CASE WHEN LOWER(s.payment_method) = 'cash' THEN s.total_amount ELSE 0 END), 0) AS cash_collected,
-                COALESCE(SUM(CASE WHEN LOWER(s.payment_method) = 'gcash' THEN s.total_amount ELSE 0 END), 0) AS gcash_collected,
+                COUNT(DISTINCT s.id) AS transaction_count,
+                COALESCE(SUM(${PAYMENT_CASH_AMOUNT_SQL}), 0) AS cash_collected,
+                COALESCE(SUM(${PAYMENT_GCASH_AMOUNT_SQL}), 0) AS gcash_collected,
                 COALESCE(SUM(s.total_amount), 0) AS total_sales_issued
             FROM sales s
             LEFT JOIN users u ON s.user_id = u.id
-            WHERE ${salesDateCondition}
+            WHERE ${salesDateCondition} AND ${NON_VOIDED_SALE_SQL}
             GROUP BY u.id, u.full_name, u.username, u.role
             ORDER BY total_sales_issued DESC
         `, salesParams);
@@ -1105,14 +1076,14 @@ exports.getSalesNetProfitReport = async (req, res) => {
                 MAX(COALESCE(si.brand, p.brand, 'Unbranded')) AS brand,
                 MAX(COALESCE(p.category, 'Uncategorized')) AS category,
                 COALESCE(SUM(si.quantity), 0) AS total_qty_sold,
-                COALESCE(AVG(COALESCE(NULLIF(si.unit_cost_snapshot, 0), NULLIF(si.cost_price, 0), p.cost_price, 0)), 0) AS avg_unit_cost,
+                COALESCE(AVG(${ITEM_UNIT_COST_SQL}), 0) AS avg_unit_cost,
                 COALESCE(AVG(COALESCE(si.price, si.retail_price_snapshot, p.selling_price, 0)), 0) AS avg_unit_price,
                 COALESCE(SUM(COALESCE(si.subtotal, si.quantity * si.price, 0)), 0) AS total_revenue,
-                COALESCE(SUM(COALESCE(si.subtotal, si.quantity * si.price, 0) - (COALESCE(NULLIF(si.unit_cost_snapshot, 0), NULLIF(si.cost_price, 0), p.cost_price, 0) * si.quantity)), 0) AS total_gross_profit
+                COALESCE(SUM(COALESCE(si.subtotal, si.quantity * si.price, 0) - (${ITEM_UNIT_COST_SQL} * si.quantity)), 0) AS total_gross_profit
             FROM sale_items si
             JOIN sales s ON si.sale_id = s.id
             LEFT JOIN products p ON si.product_id = p.id
-            WHERE ${salesDateCondition} AND (s.status IS NULL OR s.status != 'VOIDED')
+            WHERE ${salesDateCondition} AND ${NON_VOIDED_SALE_SQL}
             GROUP BY COALESCE(p.id, si.product_id)
             ORDER BY total_revenue DESC
             LIMIT 100
@@ -1124,11 +1095,11 @@ exports.getSalesNetProfitReport = async (req, res) => {
                 COALESCE(p.category, 'Uncategorized') AS category,
                 COALESCE(SUM(si.quantity), 0) AS total_qty_sold,
                 COALESCE(SUM(COALESCE(si.subtotal, si.quantity * si.price, 0)), 0) AS total_revenue,
-                COALESCE(SUM(COALESCE(si.subtotal, si.quantity * si.price, 0) - (COALESCE(NULLIF(si.unit_cost_snapshot, 0), NULLIF(si.cost_price, 0), p.cost_price, 0) * si.quantity)), 0) AS total_gross_profit
+                COALESCE(SUM(COALESCE(si.subtotal, si.quantity * si.price, 0) - (${ITEM_UNIT_COST_SQL} * si.quantity)), 0) AS total_gross_profit
             FROM sale_items si
             JOIN sales s ON si.sale_id = s.id
             LEFT JOIN products p ON si.product_id = p.id
-            WHERE ${salesDateCondition} AND (s.status IS NULL OR s.status != 'VOIDED')
+            WHERE ${salesDateCondition} AND ${NON_VOIDED_SALE_SQL}
             GROUP BY COALESCE(p.category, 'Uncategorized')
             ORDER BY total_revenue DESC
         `, salesParams);
@@ -1151,7 +1122,7 @@ exports.getSalesNetProfitReport = async (req, res) => {
             LEFT JOIN users u ON s.user_id = u.id
             LEFT JOIN sale_items si ON si.sale_id = s.id
             LEFT JOIN products p ON si.product_id = p.id
-            WHERE ${salesDateCondition} AND (s.status IS NULL OR s.status != 'VOIDED')
+            WHERE ${salesDateCondition} AND ${NON_VOIDED_SALE_SQL}
             GROUP BY s.id, s.order_number, s.receipt_no, s.sale_date, u.full_name, u.username, s.customer_name, s.payment_method, s.payment_reference, s.total_amount, s.status
             ORDER BY s.sale_date DESC
             LIMIT 150
@@ -1160,17 +1131,17 @@ exports.getSalesNetProfitReport = async (req, res) => {
         // 9. Daily / Per-Shift Sales Summary Breakdown (for Sales Report Tab)
         const [dailyShiftRows] = await db.query(`
             SELECT 
-                DATE(s.sale_date) AS shift_date,
+                DATE_FORMAT(DATE(s.sale_date), '%Y-%m-%d') AS shift_date,
                 COALESCE(u.full_name, u.username, 'Cashier') AS cashier_name,
-                COUNT(s.id) AS txns_count,
+                COUNT(DISTINCT s.id) AS txns_count,
                 COALESCE(SUM(s.total_amount + COALESCE(s.discount_amount, 0)), 0) AS gross_sales,
                 COALESCE(SUM(COALESCE(s.discount_amount, 0)), 0) AS otp_discounts,
                 COALESCE(SUM(s.total_amount), 0) AS net_collected,
-                COALESCE(SUM(CASE WHEN LOWER(s.payment_method) = 'cash' THEN s.total_amount ELSE 0 END), 0) AS cash_collected,
-                COALESCE(SUM(CASE WHEN LOWER(s.payment_method) = 'gcash' THEN s.total_amount ELSE 0 END), 0) AS gcash_collected
+                COALESCE(SUM(${PAYMENT_CASH_AMOUNT_SQL}), 0) AS cash_collected,
+                COALESCE(SUM(${PAYMENT_GCASH_AMOUNT_SQL}), 0) AS gcash_collected
             FROM sales s
             LEFT JOIN users u ON s.user_id = u.id
-            WHERE ${salesDateCondition} AND (s.status IS NULL OR s.status != 'VOIDED')
+            WHERE ${salesDateCondition} AND ${NON_VOIDED_SALE_SQL}
             GROUP BY DATE(s.sale_date), u.id, u.full_name, u.username
             ORDER BY shift_date DESC, net_collected DESC
             LIMIT 100
@@ -1307,19 +1278,19 @@ exports.getFastMovingDeadStockReport = async (req, res) => {
         const salesParams = [];
         const salesDateCondition = buildReportDateCondition('s', 'sale_date', timeframe, startDate, endDate, salesParams);
 
-        // Overall Shop Inventory Valuation at Cost and Retail
+        // Overall Shop Inventory Valuation at Cost and Retail (completely independent of sales date filter)
         const [valRows] = await db.query(`
             SELECT 
-                COALESCE(SUM(p.stock * p.cost_price), 0) AS total_inventory_cost,
-                COALESCE(SUM(p.stock * p.selling_price), 0) AS total_inventory_retail
+                COALESCE(SUM(GREATEST(0, COALESCE(p.current_stock, p.stock, p.sellable_stock, 0)) * COALESCE(NULLIF(p.cost_price, 0), NULLIF(p.supplier_cost, 0), 0)), 0) AS total_inventory_cost,
+                COALESCE(SUM(GREATEST(0, COALESCE(p.current_stock, p.stock, p.sellable_stock, 0)) * COALESCE(NULLIF(p.selling_price, 0), NULLIF(p.retail_price, 0), 0)), 0) AS total_inventory_retail
             FROM products p
-            WHERE p.stock > 0
+            WHERE (p.is_active = 1 OR p.is_active IS NULL)
         `);
         const totalInventoryCost = Number(valRows[0]?.total_inventory_cost || 0);
         const totalInventoryRetail = Number(valRows[0]?.total_inventory_retail || 0);
 
-        // 1. Fast-Moving Parts (High weekly turnover, net_qty_sold >= 3)
-        const [fastMoving] = await db.query(`
+        // Query ALL active catalog SKUs in a mutually exclusive single pass so Fast + Slow + Dead == 100% of active SKUs
+        const [allProductsVelocity] = await db.query(`
             SELECT 
                 p.id AS product_id,
                 COALESCE(p.part_number, p.sku, p.sku_code) AS sku_code,
@@ -1327,81 +1298,101 @@ exports.getFastMovingDeadStockReport = async (req, res) => {
                 p.brand,
                 p.category,
                 p.shelf_location,
-                COALESCE(p.stock, p.sellable_stock, 0) AS sellable_stock,
+                COALESCE(p.current_stock, p.stock, p.sellable_stock, 0) AS sellable_stock,
                 COALESCE(p.reorder_level, 5) AS reorder_level,
-                COALESCE(p.cost_price, p.supplier_cost, 0) AS supplier_cost,
-                COALESCE(p.selling_price, p.retail_price, 0) AS retail_price,
-                COALESCE(SUM(si.quantity), 0) AS gross_qty_sold,
-                COALESCE(SUM(si.quantity), 0) AS net_qty_sold,
-                COALESCE(SUM(si.subtotal), 0) AS revenue_generated,
-                ROUND(COALESCE(SUM(si.subtotal), 0) - (COALESCE(p.cost_price, p.supplier_cost, 0) * COALESCE(SUM(si.quantity), 0)), 2) AS estimated_profit,
-                MAX(s.sale_date) AS last_sale_date
-            FROM products p
-            JOIN sale_items si ON p.id = si.product_id
-            JOIN sales s ON si.sale_id = s.id
-            WHERE ${salesDateCondition} AND (s.status IS NULL OR s.status != 'VOIDED')
-            GROUP BY p.id, p.part_number, p.sku, p.sku_code, p.name, p.part_name, p.brand, p.category, p.shelf_location, p.stock, p.sellable_stock, p.reorder_level, p.cost_price, p.supplier_cost, p.selling_price, p.retail_price
-            HAVING net_qty_sold >= 3
-            ORDER BY net_qty_sold DESC, revenue_generated DESC
-            LIMIT 100
-        `, salesParams);
-
-        // 2. Slow-Moving Parts (Items that have only sold 1–2 times in the last 30–60 days)
-        const [slowMoving] = await db.query(`
-            SELECT 
-                p.id AS product_id,
-                COALESCE(p.part_number, p.sku, p.sku_code) AS sku_code,
-                COALESCE(p.name, p.part_name) AS part_name,
-                p.brand,
-                p.category,
-                p.shelf_location,
-                COALESCE(p.stock, p.sellable_stock, 0) AS sellable_stock,
-                COALESCE(p.reorder_level, 5) AS reorder_level,
-                COALESCE(p.cost_price, p.supplier_cost, 0) AS supplier_cost,
-                COALESCE(p.selling_price, p.retail_price, 0) AS retail_price,
-                COALESCE(SUM(si.quantity), 0) AS net_qty_sold,
-                COALESCE(SUM(si.subtotal), 0) AS revenue_generated,
-                MAX(s.sale_date) AS last_sale_date,
-                DATEDIFF(NOW(), MAX(s.sale_date)) AS days_since_last_sale
-            FROM products p
-            JOIN sale_items si ON p.id = si.product_id
-            JOIN sales s ON si.sale_id = s.id
-            WHERE s.sale_date >= DATE_SUB(NOW(), INTERVAL 60 DAY) AND (s.status IS NULL OR s.status != 'VOIDED')
-            GROUP BY p.id, p.part_number, p.sku, p.sku_code, p.name, p.part_name, p.brand, p.category, p.shelf_location, p.stock, p.sellable_stock, p.reorder_level, p.cost_price, p.supplier_cost, p.selling_price, p.retail_price
-            HAVING net_qty_sold BETWEEN 1 AND 2
-            ORDER BY net_qty_sold ASC, sellable_stock DESC
-            LIMIT 100
-        `);
-
-        // 3. Dead-Stock Parts (Zero sales in the last 90+ days / never sold)
-        const deadDays = Math.max(60, parseInt(thresholdDays, 10) || 60);
-        const [deadStock] = await db.query(`
-            SELECT 
-                p.id AS product_id,
-                COALESCE(p.part_number, p.sku, p.sku_code) AS sku_code,
-                COALESCE(p.name, p.part_name) AS part_name,
-                p.brand,
-                p.category,
-                p.shelf_location,
-                COALESCE(p.stock, p.sellable_stock, 0) AS sellable_stock,
-                COALESCE(p.cost_price, p.supplier_cost, 0) AS supplier_cost,
-                COALESCE(p.selling_price, p.retail_price, 0) AS retail_price,
-                ROUND(COALESCE(p.stock, p.sellable_stock, 0) * COALESCE(p.cost_price, p.supplier_cost, 0), 2) AS capital_tied_up,
+                COALESCE(NULLIF(p.cost_price, 0), NULLIF(p.supplier_cost, 0), 0) AS supplier_cost,
+                COALESCE(NULLIF(p.selling_price, 0), NULLIF(p.retail_price, 0), 0) AS retail_price,
+                COALESCE(SUM(CASE WHEN ${salesDateCondition} THEN si.quantity ELSE 0 END), 0) AS period_qty_sold,
+                COALESCE(SUM(CASE WHEN ${salesDateCondition} THEN COALESCE(si.subtotal, si.quantity * si.price, 0) ELSE 0 END), 0) AS period_revenue,
+                COALESCE(SUM(CASE WHEN ${salesDateCondition} THEN ${ITEM_UNIT_COST_SQL} * si.quantity ELSE 0 END), 0) AS period_cogs,
                 MAX(s.sale_date) AS last_sale_date,
                 DATEDIFF(NOW(), COALESCE(MAX(s.sale_date), p.created_at)) AS days_since_last_sale
             FROM products p
             LEFT JOIN sale_items si ON p.id = si.product_id
-            LEFT JOIN sales s ON si.sale_id = s.id AND (s.status IS NULL OR s.status != 'VOIDED')
-            WHERE COALESCE(p.stock, p.sellable_stock, 0) > 0
-            GROUP BY p.id, p.part_number, p.sku, p.sku_code, p.name, p.part_name, p.brand, p.category, p.shelf_location, p.stock, p.sellable_stock, p.cost_price, p.supplier_cost, p.selling_price, p.retail_price, p.created_at
-            HAVING days_since_last_sale >= ? OR last_sale_date IS NULL
-            ORDER BY capital_tied_up DESC, days_since_last_sale DESC
-            LIMIT 150
-        `, [deadDays]);
+            LEFT JOIN sales s ON si.sale_id = s.id AND ${NON_VOIDED_SALE_SQL}
+            WHERE (p.is_active = 1 OR p.is_active IS NULL)
+            GROUP BY p.id, p.part_number, p.sku, p.sku_code, p.name, p.part_name, p.brand, p.category, p.shelf_location, p.current_stock, p.stock, p.sellable_stock, p.reorder_level, p.supplier_cost, p.cost_price, p.selling_price, p.retail_price, p.created_at
+            ORDER BY period_qty_sold DESC, period_revenue DESC, p.id ASC
+        `, [...salesParams, ...salesParams, ...salesParams]);
 
-        // Calculate dead-stock total capital tied up
+        const fastMoving = [];
+        const slowMoving = [];
+        const deadStock = [];
+
+        for (const item of allProductsVelocity) {
+            const qtySold = Number(item.period_qty_sold || 0);
+            const rev = Number(item.period_revenue || 0);
+            const cogs = Number(item.period_cogs || 0);
+            const stock = Number(item.sellable_stock || 0);
+            const cost = Number(item.supplier_cost || 0);
+            const price = Number(item.retail_price || 0);
+            const capitalTiedUp = roundToTwo(Math.max(0, stock) * cost);
+
+            if (qtySold >= 3) {
+                fastMoving.push({
+                    rank: fastMoving.length + 1,
+                    product_id: item.product_id,
+                    sku: item.sku_code,
+                    part_name: item.part_name,
+                    brand: item.brand,
+                    category: item.category,
+                    shelf_location: item.shelf_location || 'Main Floor',
+                    sellable_stock: stock,
+                    reorder_level: Number(item.reorder_level),
+                    supplier_cost: cost,
+                    retail_price: price,
+                    net_qty_sold: qtySold,
+                    revenue_generated: roundToTwo(rev),
+                    estimated_profit: roundToTwo(rev - cogs),
+                    capital_tied_up: capitalTiedUp,
+                    last_sale: item.last_sale_date ? formatAuditDate(item.last_sale_date) : 'Recent',
+                    action_advice: stock <= Number(item.reorder_level)
+                        ? 'Urgent Restock (Bulk Order on Messenger)'
+                        : 'Healthy Fast-Mover'
+                });
+            } else if (qtySold >= 1) {
+                slowMoving.push({
+                    rank: slowMoving.length + 1,
+                    product_id: item.product_id,
+                    sku: item.sku_code,
+                    part_name: item.part_name,
+                    brand: item.brand,
+                    category: item.category,
+                    shelf_location: item.shelf_location || 'Main Floor',
+                    sellable_stock: stock,
+                    reorder_level: Number(item.reorder_level),
+                    supplier_cost: cost,
+                    retail_price: price,
+                    net_qty_sold: qtySold,
+                    revenue_generated: roundToTwo(rev),
+                    capital_tied_up: capitalTiedUp,
+                    days_inactive: item.days_since_last_sale ?? 0,
+                    last_sale: item.last_sale_date ? formatAuditDate(item.last_sale_date) : 'Recent',
+                    action_advice: 'Monitor shelf velocity before reordering'
+                });
+            } else {
+                deadStock.push({
+                    product_id: item.product_id,
+                    sku: item.sku_code,
+                    part_name: item.part_name,
+                    brand: item.brand,
+                    category: item.category,
+                    shelf_location: item.shelf_location || 'Main Floor',
+                    sellable_stock: stock,
+                    supplier_cost: cost,
+                    retail_price: price,
+                    capital_tied_up: capitalTiedUp,
+                    days_inactive: item.days_since_last_sale ?? 999,
+                    net_qty_sold: 0,
+                    last_sale: item.last_sale_date ? formatAuditDate(item.last_sale_date) : 'Never Sold',
+                    clearance_recommendation: `Post on Facebook Marketplace at clearance price (₱${Math.max(cost, price * 0.75).toFixed(2)})`
+                });
+            }
+        }
+
+        // Calculate dead-stock total capital tied up (only positive stock units)
         const totalDeadStockCapital = deadStock.reduce((acc, row) => acc + Number(row.capital_tied_up || 0), 0);
-        const totalDeadStockUnits = deadStock.reduce((acc, row) => acc + Number(row.sellable_stock || 0), 0);
+        const totalDeadStockUnits = deadStock.reduce((acc, row) => acc + Math.max(0, Number(row.sellable_stock || 0)), 0);
 
         res.json({
             success: true,
@@ -1411,76 +1402,24 @@ exports.getFastMovingDeadStockReport = async (req, res) => {
                 total_inventory_cost: roundToTwo(totalInventoryCost),
                 total_inventory_retail: roundToTwo(totalInventoryRetail),
                 dead_stock_capital: roundToTwo(totalDeadStockCapital),
-                total_dead_units: totalDeadStockUnits
+                total_dead_units: totalDeadStockUnits,
+                total_active_skus: allProductsVelocity.length
             },
             fast_moving: {
                 count: fastMoving.length,
-                items: fastMoving.map((item, idx) => ({
-                    rank: idx + 1,
-                    product_id: item.product_id,
-                    sku: item.sku_code,
-                    part_name: item.part_name,
-                    brand: item.brand,
-                    category: item.category,
-                    shelf_location: item.shelf_location || 'Main Floor',
-                    sellable_stock: Number(item.sellable_stock),
-                    reorder_level: Number(item.reorder_level),
-                    supplier_cost: Number(item.supplier_cost),
-                    retail_price: Number(item.retail_price),
-                    net_qty_sold: Number(item.net_qty_sold),
-                    revenue_generated: Number(item.revenue_generated),
-                    estimated_profit: Number(item.estimated_profit),
-                    capital_tied_up: roundToTwo(Number(item.sellable_stock) * Number(item.supplier_cost)),
-                    last_sale: item.last_sale_date ? formatAuditDate(item.last_sale_date) : 'Recent',
-                    action_advice: Number(item.sellable_stock) <= Number(item.reorder_level)
-                        ? 'Urgent Restock (Bulk Order on Messenger)'
-                        : 'Healthy Fast-Mover'
-                }))
+                items: fastMoving
             },
             slow_moving: {
-                threshold: '1–2 sales in last 60 days',
+                threshold: '1–2 units sold in period',
                 count: slowMoving.length,
-                items: slowMoving.map((item, idx) => ({
-                    rank: idx + 1,
-                    product_id: item.product_id,
-                    sku: item.sku_code,
-                    part_name: item.part_name,
-                    brand: item.brand,
-                    category: item.category,
-                    shelf_location: item.shelf_location || 'Main Floor',
-                    sellable_stock: Number(item.sellable_stock),
-                    reorder_level: Number(item.reorder_level),
-                    supplier_cost: Number(item.supplier_cost),
-                    retail_price: Number(item.retail_price),
-                    net_qty_sold: Number(item.net_qty_sold),
-                    revenue_generated: Number(item.revenue_generated),
-                    capital_tied_up: roundToTwo(Number(item.sellable_stock) * Number(item.supplier_cost)),
-                    days_inactive: item.days_since_last_sale || 30,
-                    last_sale: item.last_sale_date ? formatAuditDate(item.last_sale_date) : '60+ days ago',
-                    action_advice: 'Monitor shelf velocity before reordering'
-                }))
+                items: slowMoving
             },
             dead_stock: {
                 threshold_days: days,
                 count: deadStock.length,
                 total_units: totalDeadStockUnits,
                 total_capital_tied_up: roundToTwo(totalDeadStockCapital),
-                items: deadStock.map(item => ({
-                    product_id: item.product_id,
-                    sku: item.sku_code,
-                    part_name: item.part_name,
-                    brand: item.brand,
-                    category: item.category,
-                    shelf_location: item.shelf_location || 'Main Floor',
-                    sellable_stock: Number(item.sellable_stock),
-                    supplier_cost: Number(item.supplier_cost),
-                    retail_price: Number(item.retail_price),
-                    capital_tied_up: Number(item.capital_tied_up),
-                    days_inactive: item.days_since_last_sale || 999,
-                    net_qty_sold: 0,
-                    last_sale: item.last_sale_date ? formatAuditDate(item.last_sale_date) : 'Never Sold',
-                    clearance_recommendation: `Post on Facebook Marketplace at clearance price (₱${Math.max(Number(item.supplier_cost), Number(item.retail_price) * 0.75).toFixed(2)})`
-                }))
+                items: deadStock
             }
         });
 
@@ -2290,17 +2229,17 @@ exports.getOwnerDashboardData = async (req, res) => {
                     total_discounts: 0
                 },
                 transactions: {
-                    total_count: totalTransactions,
-                    cash_count: cashTransactions,
-                    gcash_count: gcashTransactions,
-                    cash_revenue: cashRevenue,
-                    gcash_revenue: gcashRevenue
+                    total_count: 0,
+                    cash_count: 0,
+                    gcash_count: 0,
+                    cash_revenue: 0,
+                    gcash_revenue: 0
                 },
                 hourly_trends: [],
                 low_stock_alerts: lowStockAlerts,
-                staff_restock_requests: pendingStaffRestockRequests,
-                payment_approvals: pendingPaymentsPayload,
-                returns_voids_tracker: returnsVoidsTrackerPayload
+                staff_restock_requests: [],
+                payment_approvals: { customer_gcash: [], supplier_po: [] },
+                returns_voids_tracker: null
             });
         }
 
@@ -2698,13 +2637,13 @@ exports.getExpensesAndCashFlowReport = async (req, res) => {
         const drawerOperatingExpenses = nonMirroredExpenses.filter(x => x.payment_source === 'cash_drawer').reduce((acc, x) => acc + Number(x.amount || 0), 0);
         const gcashOperatingExpenses = nonMirroredExpenses.filter(x => x.payment_source === 'gcash_bank').reduce((acc, x) => acc + Number(x.amount || 0), 0);
 
-        // 3. Sales Cash In (Drawer Cash vs GCash Wallet)
+        // 3. Sales Cash In (Drawer Cash vs GCash Wallet, including split payments)
         const [salesFlow] = await db.query(`
             SELECT 
-                COALESCE(SUM(CASE WHEN LOWER(s.payment_method) = 'cash' THEN s.total_amount ELSE 0 END), 0) AS cash_sales_in,
-                COALESCE(SUM(CASE WHEN LOWER(s.payment_method) = 'gcash' THEN s.total_amount ELSE 0 END), 0) AS gcash_sales_in
+                COALESCE(SUM(${PAYMENT_CASH_AMOUNT_SQL}), 0) AS cash_sales_in,
+                COALESCE(SUM(${PAYMENT_GCASH_AMOUNT_SQL}), 0) AS gcash_sales_in
             FROM sales s
-            WHERE ${salesCondition} AND (s.status IS NULL OR s.status != 'VOIDED')
+            WHERE ${salesCondition} AND ${NON_VOIDED_SALE_SQL}
         `, salesParams);
 
         const cashSalesIn = Number(salesFlow[0]?.cash_sales_in || 0);
@@ -2760,7 +2699,7 @@ exports.getExpensesAndCashFlowReport = async (req, res) => {
                 COALESCE(u.full_name, u.username, 'Cashier') AS cashier_name
             FROM sales s
             LEFT JOIN users u ON s.user_id = u.id
-            WHERE ${salesCondition} AND (s.status IS NULL OR s.status != 'VOIDED')
+            WHERE ${salesCondition} AND ${NON_VOIDED_SALE_SQL}
             ORDER BY s.sale_date DESC, s.id DESC
             LIMIT 150
         `, salesParams);
@@ -2771,7 +2710,7 @@ exports.getExpensesAndCashFlowReport = async (req, res) => {
                 id: `sale-${s.id}`,
                 date_time: s.sale_date,
                 flow_type: 'INFLOW_SALES',
-                type_badge: 'Shift Remittance In',
+                type_badge: 'POS Retail Sale',
                 reference_no: s.reference_no,
                 description: `Counter POS Sale (${s.cashier_name})`,
                 payment_mode: String(s.payment_method || 'Cash').toUpperCase(),

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { AlertTriangle, X, CheckCircle, Package, Tag, PlusCircle, AlertCircle } from 'lucide-react';
 import api from '../services/api';
 import toast from 'react-hot-toast';
+import { useEscapeKey } from '../utils/useEscapeKey';
 
 /**
  * AdjustmentModal Component
@@ -38,6 +39,7 @@ export const AdjustmentModal = ({
   const [selectedProductId, setSelectedProductId] = useState('');
   const [selectedSerialId, setSelectedSerialId] = useState('');
   const [customSerialNumber, setCustomSerialNumber] = useState('');
+  useEscapeKey(Boolean(isOpen && !asPanel), onClose, submitting);
 
   // Load all products when modal opens
   useEffect(() => {
@@ -234,7 +236,7 @@ export const AdjustmentModal = ({
         backgroundColor: 'var(--surface, #18181b)',
         border: '1.5px solid #f59e0b',
         borderRadius: '16px',
-        boxShadow: '0 8px 30px rgba(245, 158, 11, 0.12)',
+        boxShadow: 'var(--glass-shadow)',
         overflow: 'hidden',
         marginBottom: '24px',
         padding: '24px'
@@ -313,7 +315,7 @@ export const AdjustmentModal = ({
               const pStock = Number(p.stock ?? p.current_stock ?? 0);
               return (
                 <option key={p.id} value={String(p.id)}>
-                  {partNum} - {prodName} ({brandStr}) • Stock: {pStock} {p.is_serialized ? '★ [Serialized]' : ''}
+                  {partNum} - {prodName} ({brandStr}) • Stock: {pStock} {p.is_serialized ? '[Serialized]' : ''}
                 </option>
               );
             })}
@@ -353,11 +355,11 @@ export const AdjustmentModal = ({
                   const isAvailable = sQty > 0;
                   return (
                     <option key={s.id} value={String(s.id)}>
-                      Serial #{s.serial_number} — Stock: {sQty} units [{s.status?.toUpperCase() || (isAvailable ? 'AVAILABLE' : 'SOLD')}]
+                      Serial #{s.serial_number}, Stock: {sQty} units [{s.status?.toUpperCase() || (isAvailable ? 'AVAILABLE' : 'SOLD')}]
                     </option>
                   );
                 })}
-                <option value="__NEW_SERIAL__">➕ Register / Add New Serial Number...</option>
+                <option value="__NEW_SERIAL__">+ Register / Add New Serial Number...</option>
               </select>
 
               {/* Text input if user chooses to register a new serial or no serials exist */}
@@ -494,7 +496,7 @@ export const AdjustmentModal = ({
             <AlertCircle size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
             <div>
               <strong>Serial lot has 0 sellable units:</strong> Cannot deduct damage or loss from an empty lot.
-              If you found extra stock of this unit, select <strong>"📦 Found extra stock"</strong> below to restore it to sellable inventory.
+              If you found extra stock of this unit, select <strong>"Found extra stock"</strong> below to restore it to sellable inventory.
             </div>
           </div>
         )}
@@ -511,9 +513,9 @@ export const AdjustmentModal = ({
             disabled={submitting}
             style={{ width: '100%', height: '38px', fontSize: '0.84rem' }}
           >
-            <option value="DAMAGE">💥 In-Store Defect / Shelf Damage (Deduct from sellable stock, log as shop shrinkage loss)</option>
-            <option value="LOSS">⚠️ Lost / Stolen item (Shrinkage deduction from stock)</option>
-            <option value="FOUND">📦 Found extra stock (Surplus count added to sellable stock)</option>
+            <option value="DAMAGE">In-Store Defect / Shelf Damage (Deduct from sellable stock, log as shop shrinkage loss)</option>
+            <option value="LOSS">Lost / Stolen item (Shrinkage deduction from stock)</option>
+            <option value="FOUND">Found extra stock (Surplus count added to sellable stock)</option>
           </select>
         </div>
 
@@ -594,7 +596,12 @@ export const AdjustmentModal = ({
   }
 
   return (
-    <div style={{
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Record Stock Adjustment"
+      className="no-print"
+      style={{
       position: 'fixed',
       top: 0,
       left: 0,

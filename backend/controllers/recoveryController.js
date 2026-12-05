@@ -229,9 +229,16 @@ exports.forgotPassword = async (req, res, next) => {
 exports.resetPassword = async (req, res, next) => {
   try {
     const { username, otp, newPassword } = req.body || {};
-    if (!username || !otp || typeof newPassword !== 'string' || newPassword.length < 8) {
+    if (
+      !username ||
+      !otp ||
+      typeof newPassword !== 'string' ||
+      newPassword.length < 8 ||
+      !/[A-Za-z]/.test(newPassword) ||
+      !/\d/.test(newPassword)
+    ) {
       return res.status(422).json({
-        message: 'Username, code, and a new password of at least 8 characters are required.',
+        message: 'Username, code, and a new password (at least 8 characters with letters and numbers) are required.',
       });
     }
 
@@ -254,8 +261,8 @@ exports.resetPassword = async (req, res, next) => {
     const hash = await bcrypt.hash(newPassword, 10);
     // Incrementing token_version logs out every existing session
     await db.query(
-      'UPDATE users SET password = ?, token_version = token_version + 1 WHERE id = ?',
-      [hash, user.id]
+      'UPDATE users SET password = ?, password_hash = ?, token_version = token_version + 1 WHERE id = ?',
+      [hash, hash, user.id]
     );
 
     return res.json({ message: 'Password reset. Please log in with your new password.' });

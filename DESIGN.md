@@ -472,3 +472,16 @@ flowchart TD
 | **Fault Tolerance & Zero Downtime** | Auto-migration scripts ([`backend/utils/ensureSchema.js`](file:///c:/Inventory/backend/utils/ensureSchema.js) & schema patches) add missing tables and columns on server boot without manual SQL execution. | Automated deployment boot verification. |
 | **Navigation & Ergonomics** | Strict `end` route matching on sidebar navigation prevents multi-link active states (e.g. Sales Reports vs Discrepancy Audit). Fitment Search and Compatibility Rules consolidated into Account & Security (`/profile`). | UI visual audit on Desktop & Mobile viewports. |
 | **Cart Preservation** | POS payment modal supports closing via `Esc` key, background backdrop click, or "← Back to Cart" button without losing cart items when customers add forgotten products. | Interactive modal state lifecycle verification. |
+
+---
+
+## 5. Visual Design Direction & Dials
+
+* **Design Dials**: **ENERGY 1 / RHYTHM 2 / MOTION 1** (Calm, functional counter POS & back-office dashboard; varied table/card density across operational screens; subtle hover/active feedback with no looping ornamental motion).
+* **Brand & Audience**: Counter-focused motorcycle parts retail POS and inventory ledger built for JLIN Motorparts staff and owner auditing in Calasiao, Pangasinan.
+* **Color Palette**:
+  * **Dark theme (default)**: Deep zinc canvas (`#09090b`), elevated panel (`#18181b`), accessible zinc borders (`#656572` for interactive controls), off-white text (`#f4f4f5`, `#a1a1aa`). Rationale: minimizes glare behind poorly lit parts counters while keeping thermal numbers crisp.
+  * **Light theme**: Warm off-white stone canvas (`#f2f1ed`) and alabaster cards (`#fcfbf9`) with dark stone ink (`#262522`). Rationale: eliminates stark white halation during bright daytime stock audits.
+  * **Accent (1 deliberate hue)**: Emerald (`#047857` solid primary button fills for >= 4.5:1 white text contrast; `#10b981` dark-mode text accent; `#047857` light-mode text accent). Semantic red (`#ef4444` / `#dc2626`) and amber (`#fbbf24` / `#b45309`) are strictly reserved for destructive, voided, and low-stock states.
+* **Typography & Radii**: `Outfit` geometric sans loaded via non-blocking HTML `<link>`, paired with tabular monospace numbers for order IDs, serials, and peso currency alignment. Consistent radius scale: `8px` controls (`btn-primary`, `input-premium`), `12px` card panels.
+* **Iconography**: Uniform monochrome `lucide-react` strokes chosen intentionally for fast visual scanning alongside numeric POS data (`aria-hidden="true"` on decorative glyphs; text or `aria-label` carries every control name).

@@ -347,7 +347,7 @@ exports.processSwap = async (req, res) => {
 
         // 3. Fetch Returned Product (Old Item)
         const [retProducts] = await conn.query(
-            'SELECT id, name, part_number, brand, cost_price, selling_price, stock FROM products WHERE id = ? FOR UPDATE',
+            'SELECT id, name, part_number, brand, cost_price, selling_price, stock, is_serialized FROM products WHERE id = ? FOR UPDATE',
             [returned_product_id]
         );
         if (retProducts.length === 0) {
@@ -363,7 +363,7 @@ exports.processSwap = async (req, res) => {
 
         for (const it of itemsToReplace) {
             const [newProducts] = await conn.query(
-                'SELECT id, name, part_number, brand, cost_price, selling_price, stock FROM products WHERE id = ? FOR UPDATE',
+                'SELECT id, name, part_number, brand, cost_price, selling_price, stock, is_serialized FROM products WHERE id = ? FOR UPDATE',
                 [it.product_id]
             );
             if (newProducts.length === 0) {
@@ -395,7 +395,8 @@ exports.processSwap = async (req, res) => {
                 qty: it.qty,
                 unit_price: unitPrice,
                 total_price: subtotal,
-                cost_price: unitCost
+                cost_price: unitCost,
+                is_serialized: Boolean(np.is_serialized)
             });
         }
 
@@ -469,11 +470,42 @@ exports.processSwap = async (req, res) => {
         const seq = (seqRows[0]?.count || 0) + 1;
         const swapCode = `SWAP-${phtNow}-${String(seq).padStart(3, '0')}`;
 
-        // 7. Inventory Count Updates:
+        // 7. Inventory Count Updates (including serialized lot synchronization):
         // Old Item: +retQty to Sellable Stock (after counter verification)
+        let returnedSerialId = null;
+        if (returnedProduct.is_serialized) {
+            if (sale_item_id) {
+                const [sisRows] = await conn.query(
+                    'SELECT serial_id FROM sale_item_serials WHERE sale_item_id = ? LIMIT 1',
+                    [sale_item_id]
+                );
+                if (sisRows.length > 0) returnedSerialId = sisRows[0].serial_id;
+            }
+            if (!returnedSerialId) {
+                const [fallbackSer] = await conn.query(
+                    "SELECT id FROM product_serials WHERE product_id = ? ORDER BY (status = 'available') DESC, id ASC LIMIT 1 FOR UPDATE",
+                    [returned_product_id]
+                );
+                if (fallbackSer.length > 0) returnedSerialId = fallbackSer[0].id;
+            }
+            if (returnedSerialId) {
+                await conn.query(
+                    "UPDATE product_serials SET quantity = quantity + ?, status = 'available' WHERE id = ?",
+                    [retQty, returnedSerialId]
+                );
+            } else {
+                const [insSer] = await conn.query(
+                    "INSERT INTO product_serials (product_id, serial_number, quantity, status) VALUES (?, ?, ?, 'available')",
+                    [returned_product_id, `SWAP-RET-${swapCode}`, retQty]
+                );
+                returnedSerialId = insSer.insertId;
+            }
+        }
+
         const replacementNamesSummary = validatedReplacements.map(r => `${r.name} x${r.qty}`).join(', ');
         await applyMovement(conn, {
             itemId: returned_product_id,
+            serialId: returnedSerialId,
             transactionType: 'RETURN',
             quantityChange: retQty,
             referenceNo: swapCode,
@@ -483,8 +515,36 @@ exports.processSwap = async (req, res) => {
 
         // Each Replacement Item: -qty from Sellable Stock
         for (const rep of validatedReplacements) {
+            let issuedSerialId = null;
+            if (rep.is_serialized) {
+                const [availSerRows] = await conn.query(
+                    "SELECT id, quantity FROM product_serials WHERE product_id = ? AND status = 'available' AND quantity > 0 ORDER BY id ASC FOR UPDATE",
+                    [rep.product_id]
+                );
+                const totalSerAvail = availSerRows.reduce((s, r) => s + Number(r.quantity || 0), 0);
+                if (totalSerAvail < rep.qty) {
+                    await conn.rollback();
+                    return res.status(400).json({
+                        success: false,
+                        message: `Insufficient serialized lot units for "${rep.name}". Available in serial lots: ${totalSerAvail}, Requested: ${rep.qty}.`
+                    });
+                }
+                let remainingToDeduct = rep.qty;
+                for (const sRow of availSerRows) {
+                    if (remainingToDeduct <= 0) break;
+                    if (!issuedSerialId) issuedSerialId = sRow.id;
+                    const take = Math.min(remainingToDeduct, Number(sRow.quantity || 0));
+                    const nextQty = Number(sRow.quantity || 0) - take;
+                    await conn.query(
+                        'UPDATE product_serials SET quantity = ?, status = ? WHERE id = ?',
+                        [nextQty, nextQty <= 0 ? 'sold' : 'available', sRow.id]
+                    );
+                    remainingToDeduct -= take;
+                }
+            }
             await applyMovement(conn, {
                 itemId: rep.product_id,
+                serialId: issuedSerialId,
                 transactionType: 'SALE',
                 quantityChange: -rep.qty,
                 referenceNo: swapCode,

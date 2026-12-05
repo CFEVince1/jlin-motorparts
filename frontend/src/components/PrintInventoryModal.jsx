@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Printer, X, FileText, CheckCircle2, AlertTriangle, Layers } from 'lucide-react';
 import { formatCurrency } from '../utils/formatters';
+import { useEscapeKey } from '../utils/useEscapeKey';
 
 export default function PrintInventoryModal({
   isOpen,
@@ -13,6 +14,7 @@ export default function PrintInventoryModal({
 }) {
   const activeInitial = filterTypeProp || initialFilter || 'out_of_stock';
   const [filterType, setFilterType] = useState(activeInitial);
+  useEscapeKey(isOpen, onClose);
 
   useEffect(() => {
     if (isOpen) {
@@ -101,6 +103,9 @@ export default function PrintInventoryModal({
 
       {/* Screen Modal Preview (Hidden when printing) */}
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Print Inventory Stock"
         className="no-print"
         style={{
           position: 'fixed',
@@ -165,6 +170,7 @@ export default function PrintInventoryModal({
             </div>
 
             <button
+              type="button"
               aria-label="Close print inventory modal"
               onClick={onClose}
               style={{

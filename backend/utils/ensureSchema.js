@@ -262,6 +262,7 @@ async function ensureSchema() {
       { col: 'price', def: "DECIMAL(10,2) NOT NULL DEFAULT 0.00" },
       { col: 'subtotal', def: "DECIMAL(10,2) NOT NULL DEFAULT 0.00" },
       { col: 'qty_sold', def: 'INT NOT NULL DEFAULT 1' },
+      { col: 'qty_returned', def: 'INT NOT NULL DEFAULT 0' },
       { col: 'qty_swapped', def: 'INT NOT NULL DEFAULT 0' },
       { col: 'retail_price_snapshot', def: 'DECIMAL(10,2) NULL' },
       { col: 'unit_cost_snapshot', def: 'DECIMAL(10,2) NULL' },
@@ -978,6 +979,37 @@ async function ensureSchema() {
       }
     } catch (restockColErr) {
       console.warn('[Schema] Failed to check/add restock columns to products:', restockColErr.message);
+    }
+
+    // 22. Security schema hardening: revoked_tokens table & bcrypt hashing for users.pin
+    try {
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS revoked_tokens (
+            jti VARCHAR(64) PRIMARY KEY,
+            user_id INT NULL,
+            expires_at DATETIME NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_revoked_expires (expires_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      `);
+      // Widen users.pin so bcrypt hashes fit cleanly and hash any leftover plaintext PINs
+      try {
+        await db.query("ALTER TABLE users MODIFY COLUMN pin VARCHAR(255) NULL");
+      } catch (_) {}
+      const [pinRows] = await db.query("SELECT id, pin FROM users WHERE pin IS NOT NULL AND pin != ''");
+      if (pinRows.length > 0) {
+        const bcrypt = require('bcryptjs');
+        for (const u of pinRows) {
+          const rawPin = String(u.pin).trim();
+          if (!/^\$2[aby]\$/.test(rawPin)) {
+            const hashedPin = await bcrypt.hash(rawPin, 10);
+            await db.query("UPDATE users SET pin = ? WHERE id = ?", [hashedPin, u.id]);
+          }
+        }
+      }
+      console.log('[Schema] Verified revoked_tokens table & hashed user PINs.');
+    } catch (secErr) {
+      console.warn('[Schema] Security schema migration note:', secErr.message);
     }
 
     try {

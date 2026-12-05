@@ -1,8 +1,10 @@
 import React from 'react';
 import { Printer, Check, X, ArrowLeftRight } from 'lucide-react';
 import { formatCurrency, formatAuditDate } from '../utils/formatters';
+import { useEscapeKey } from '../utils/useEscapeKey';
 
 const ExchangeSlipModal = ({ isOpen, onClose, swap }) => {
+    useEscapeKey(Boolean(isOpen && swap), onClose);
     if (!isOpen || !swap) return null;
 
     const handlePrint = () => {
@@ -13,7 +15,11 @@ const ExchangeSlipModal = ({ isOpen, onClose, swap }) => {
     const replacementItems = Array.isArray(swap.replacement_items) ? swap.replacement_items : [];
 
     return (
-        <div style={{
+        <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Exchange slip dialog"
+            style={{
             position: 'fixed',
             inset: 0,
             zIndex: 9999,
@@ -38,6 +44,7 @@ const ExchangeSlipModal = ({ isOpen, onClose, swap }) => {
                 {/* Close X */}
                 <button
                     type="button"
+                    aria-label="Close exchange slip dialog"
                     onClick={onClose}
                     className="no-print"
                     style={{

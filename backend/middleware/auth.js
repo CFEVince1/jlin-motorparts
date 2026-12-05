@@ -1,3 +1,19 @@
+const SENSITIVE_COST_KEYS = new Set([
+    'cost_price',
+    'cost',
+    'unit_cost',
+    'total_cost',
+    'cogs',
+    'active_cogs',
+    'gross_profit',
+    'net_profit',
+    'profit',
+    'markup_percentage',
+    'shop_return_losses',
+    'true_net_profit',
+    'inventory_value_cost',
+]);
+
 function stripCostPrice(data) {
     if (data === null || data === undefined) return data;
     if (typeof data !== 'object') return data;
@@ -7,7 +23,7 @@ function stripCostPrice(data) {
     }
     const clean = {};
     for (const [key, value] of Object.entries(data)) {
-        if (key === 'cost_price' || key === 'cost') {
+        if (SENSITIVE_COST_KEYS.has(key)) {
             continue;
         }
         clean[key] = stripCostPrice(value);
@@ -47,7 +63,7 @@ const authenticateToken = async (req, res, next) => {
 
         // Fetch user from DB to verify active status and token_version match
         const [users] = await db.query(
-            'SELECT id, username, role, token_version FROM users WHERE id = ?', 
+            'SELECT id, username, role, token_version, is_active FROM users WHERE id = ?', 
             [decoded.id]
         );
 
@@ -56,6 +72,24 @@ const authenticateToken = async (req, res, next) => {
         }
 
         const user = users[0];
+        if (user.is_active === 0 || user.is_active === false) {
+            return res.status(401).json({ message: 'User account has been deactivated' });
+        }
+
+        if (decoded.jti) {
+            try {
+                const [revoked] = await db.query(
+                    'SELECT jti FROM revoked_tokens WHERE jti = ? AND expires_at > NOW() LIMIT 1',
+                    [decoded.jti]
+                );
+                if (revoked.length > 0) {
+                    return res.status(401).json({ message: 'Session has been logged out. Please log in again.' });
+                }
+            } catch (err) {
+                if (err.code !== 'ER_NO_SUCH_TABLE') throw err;
+            }
+        }
+
         const currentTokenVersion = user.token_version !== undefined && user.token_version !== null 
             ? user.token_version 
             : 1;

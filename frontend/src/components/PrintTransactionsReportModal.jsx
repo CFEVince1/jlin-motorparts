@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Printer, X, Calendar, DollarSign, Receipt, CreditCard, Wallet, Users, RefreshCw } from 'lucide-react';
 import api from '../services/api';
 import { formatCurrency, formatAuditDate } from '../utils/formatters';
+import { useEscapeKey } from '../utils/useEscapeKey';
 
 const getLocalDateString = (d = new Date()) => {
   const year = d.getFullYear();
@@ -23,6 +24,7 @@ export default function PrintTransactionsReportModal({
 }) {
   const [timeframe, setTimeframe] = useState(initialTimeframe);
   const [reportTransactions, setReportTransactions] = useState([]);
+  useEscapeKey(isOpen, onClose);
   const [loading, setLoading] = useState(false);
 
   const fetchTransactionsForReport = useCallback(async (selectedTf) => {
@@ -176,6 +178,9 @@ export default function PrintTransactionsReportModal({
 
       {/* Screen Modal Preview (Hidden when printing) */}
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Print Transactions Report"
         className="no-print"
         style={{
           position: 'fixed',
@@ -245,6 +250,8 @@ export default function PrintTransactionsReportModal({
             </div>
 
             <button
+              type="button"
+              aria-label="Close print transactions report"
               onClick={onClose}
               style={{
                 background: 'none',
@@ -257,7 +264,7 @@ export default function PrintTransactionsReportModal({
               }}
               title="Close"
             >
-              <X size={20} />
+              <X size={20} aria-hidden="true" />
             </button>
           </div>
 

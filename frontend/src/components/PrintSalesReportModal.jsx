@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Printer, X, FileText, Calendar, TrendingUp, Users, DollarSign, BarChart3 } from 'lucide-react';
 import { formatCurrency } from '../utils/formatters';
+import { useEscapeKey } from '../utils/useEscapeKey';
 
 const formatSpecText = (brand, size) => {
   const parts = [];
@@ -27,6 +28,7 @@ export default function PrintSalesReportModal({
   period = 'all',
   user = {}
 }) {
+  useEscapeKey(isOpen, onClose);
   useEffect(() => {
     if (isOpen) {
       document.body.classList.add('report-print-mode');
@@ -133,6 +135,9 @@ export default function PrintSalesReportModal({
 
       {/* Screen Modal Dialog */}
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Print Sales Report"
         className="no-print"
         style={{
           position: 'fixed',
@@ -215,6 +220,7 @@ export default function PrintSalesReportModal({
               </button>
               <button
                 type="button"
+                aria-label="Close print sales report"
                 onClick={onClose}
                 className="btn-secondary"
                 style={{
@@ -224,7 +230,7 @@ export default function PrintSalesReportModal({
                 }}
                 title="Close"
               >
-                <X size={18} />
+                <X size={18} aria-hidden="true" />
               </button>
             </div>
           </div>

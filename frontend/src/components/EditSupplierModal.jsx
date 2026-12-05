@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Building2, Phone, Mail, MapPin, CheckCircle, ExternalLink } from 'lucide-react';
 import api from '../services/api';
 import toast from 'react-hot-toast';
+import { useEscapeKey } from '../utils/useEscapeKey';
 
 /**
  * EditSupplierModal Component
@@ -18,6 +19,8 @@ export const EditSupplierModal = ({ isOpen, onClose, supplier, onSupplierUpdated
   const [address, setAddress] = useState('');
   const [isActive, setIsActive] = useState(true);
   const [loading, setLoading] = useState(false);
+
+  useEscapeKey(Boolean(isOpen && supplier), onClose, loading);
 
   useEffect(() => {
     if (supplier) {
@@ -96,7 +99,12 @@ export const EditSupplierModal = ({ isOpen, onClose, supplier, onSupplierUpdated
   };
 
   return (
-    <div style={{
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Edit Facebook Supplier"
+      className="no-print"
+      style={{
       position: 'fixed',
       top: 0,
       left: 0,
@@ -152,10 +160,11 @@ export const EditSupplierModal = ({ isOpen, onClose, supplier, onSupplierUpdated
           </div>
           <button
             type="button"
+            aria-label="Close edit supplier dialog"
             onClick={onClose}
-            style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
+            style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '6px' }}
           >
-            <X size={20} />
+            <X size={20} aria-hidden="true" />
           </button>
         </div>
 

@@ -539,8 +539,9 @@ async function syncProductionSchema() {
                 current_stock = COALESCE(current_stock, stock, 0),
                 sellable_stock = COALESCE(sellable_stock, stock, 0),
                 retail_price = COALESCE(retail_price, selling_price, 0.00),
+                supplier_cost = COALESCE(NULLIF(supplier_cost, 0), cost_price, 0.00),
                 sku = COALESCE(sku, part_number)
-            WHERE current_stock IS NULL OR sellable_stock IS NULL OR retail_price = 0.00
+            WHERE current_stock IS NULL OR sellable_stock IS NULL OR retail_price = 0.00 OR supplier_cost = 0.00
         `);
 
         // ----------------------------------------------------

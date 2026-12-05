@@ -20,6 +20,7 @@ if (!startupCheck.valid) {
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
 const { AppValidationError, AppNotFoundError } = require('./utils/errors');
 
 const app = express();
@@ -33,14 +34,19 @@ const allowedCustomOrigins = process.env.FRONTEND_URL
 
 // Exact allowed frontend URLs and verified project previews
 const isAllowedExactOrigin = (origin) => {
-  // 1. Allow local development & LAN network devices (tablets, other laptops on Wi-Fi)
+  // 1. Strict localhost / loopback for dev or explicitly enabled local origins
+  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+    return true;
+  }
+
+  // LAN / .local dev origins only outside production
   if (
-    origin.startsWith('http://localhost:') || 
-    origin.startsWith('http://127.0.0.1:') ||
-    /^https?:\/\/192\.168\.\d{1,3}\.\d{1,3}(:\d+)?$/.test(origin) ||
-    /^https?:\/\/10\.\d{1,3}\.\d{1,3}\.\d{1,3}(:\d+)?$/.test(origin) ||
-    /^https?:\/\/172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}(:\d+)?$/.test(origin) ||
-    /^https?:\/\/.*\.local(:\d+)?$/.test(origin)
+    process.env.NODE_ENV !== 'production' && (
+      /^https?:\/\/192\.168\.\d{1,3}\.\d{1,3}(:\d+)?$/.test(origin) ||
+      /^https?:\/\/10\.\d{1,3}\.\d{1,3}\.\d{1,3}(:\d+)?$/.test(origin) ||
+      /^https?:\/\/172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}(:\d+)?$/.test(origin) ||
+      /^https?:\/\/[a-zA-Z0-9-]+\.local(:\d+)?$/.test(origin)
+    )
   ) {
     return true;
   }
@@ -55,11 +61,10 @@ const isAllowedExactOrigin = (origin) => {
     return true;
   }
 
-  // 4. Allow official Vercel preview deployments strictly matching this project
+  // 4. Allow official Vercel preview deployments strictly scoped to this project owner
   if (
     /^https:\/\/jlin-motorparts(-[a-zA-Z0-9]+)?-cfevince1s-projects\.vercel\.app$/.test(origin) ||
-    /^https:\/\/jlin-motorparts-[a-zA-Z0-9]+-cfevince1\.vercel\.app$/.test(origin) ||
-    /^https:\/\/jlin-motorparts(-[a-zA-Z0-9-]+)?\.vercel\.app$/.test(origin)
+    /^https:\/\/jlin-motorparts-[a-zA-Z0-9]+-cfevince1\.vercel\.app$/.test(origin)
   ) {
     return true;
   }
@@ -83,7 +88,7 @@ app.use(cors({
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   credentials: true 
 }));
-app.use(express.json());
+app.use(express.json({ limit: '1mb' }));
 app.use(helmet({
     contentSecurityPolicy: {
         directives: {
@@ -97,7 +102,17 @@ app.use(helmet({
     }
 }));
 
+const globalApiLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: process.env.API_RATE_LIMIT_MAX ? parseInt(process.env.API_RATE_LIMIT_MAX, 10) : 1200,
+    skip: (req) => req.path.startsWith('/auth/'),
+    message: { message: 'Too many API requests from this IP. Please slow down.' },
+    standardHeaders: true,
+    legacyHeaders: false,
+});
+
 // Routes
+app.use('/api', globalApiLimiter);
 app.use('/api/auth', require('./routes/authRoutes'));
 app.use('/api/users', require('./routes/userRoutes'));
 app.use('/api/staff', require('./routes/staffRoutes'));
@@ -123,8 +138,6 @@ app.get('/', (req, res) => {
     res.send('JLIN Motorcycle Parts API is running');
 });
 
-let lastServerError = null;
-
 app.get('/health', (req, res) => {
     res.json({ status: 'ok', service: 'jlin-inventory-api', version: '1.0.1', timestamp: new Date().toISOString() });
 });
@@ -135,25 +148,13 @@ app.get('/health/db', async (req, res) => {
         const [rows] = await db.query('SELECT 1 as connected, NOW() as server_time');
         res.json({ status: 'ok', database: 'connected', time: rows[0]?.server_time });
     } catch (err) {
-        res.status(500).json({ status: 'error', database: 'disconnected', error: err.message, code: err.code });
+        console.error('Database healthcheck failed:', err.code || err.message);
+        res.status(500).json({ status: 'error', database: 'disconnected' });
     }
-});
-
-app.get('/health/error', (req, res) => {
-    res.json(lastServerError || { message: 'No server error captured' });
 });
 
 // Centralized error handling middleware
 const errorHandler = (err, req, res, next) => {
-    lastServerError = {
-        message: err.message,
-        stack: err.stack,
-        name: err.name,
-        code: err.code,
-        status: err.status || err.statusCode || 500,
-        path: req.originalUrl || req.url,
-        time: new Date().toISOString()
-    };
     if (err.message === 'Not allowed by CORS') {
         return res.status(403).json({
             error: 'Forbidden',

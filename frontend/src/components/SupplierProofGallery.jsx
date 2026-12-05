@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import api from '../services/api';
 import toast from 'react-hot-toast';
-import { formatCurrency, formatAuditDate } from '../utils/formatters';
+import { formatCurrency, formatAuditDate, safeExternalUrl } from '../utils/formatters';
 import Spinner from './Spinner';
 
 const PROOF_TYPE_CONFIG = {
@@ -628,9 +628,9 @@ const SupplierProofGallery = ({ suppliers = [], preselectedSupplierId = null }) 
                     <span>{formatAuditDate(proof.created_at)}</span>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      {proof.messenger_url && (
+                      {safeExternalUrl(proof.messenger_url) && (
                         <a
-                          href={proof.messenger_url}
+                          href={safeExternalUrl(proof.messenger_url)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="btn-secondary"

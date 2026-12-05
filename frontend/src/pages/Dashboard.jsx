@@ -45,22 +45,11 @@ import {
     Square
 } from 'lucide-react';
 import { AuthContext } from '../context/AuthContextValue';
-import { formatCurrency, formatAuditDate } from '../utils/formatters';
+import { formatCurrency, formatAuditDate, formatShortOrderNo, formatRoleLabel } from '../utils/formatters';
 import { getShortBrand, getLedgerCategoryCode } from '../utils/categoryTaxonomy';
 import ReceiptPrint from '../components/ReceiptPrint';
 import toast from 'react-hot-toast';
 import { subscribeToInventoryChange } from '../utils/syncEvents';
-
-const formatShortOrderNo = (raw) => {
-    if (!raw) return '';
-    const str = String(raw).trim();
-    let shortened = str.replace(/^SO-\d{4}-/i, 'SO-');
-    shortened = shortened.replace(/^PO-\d{4}-/i, 'PO-');
-    shortened = shortened.replace(/^SO-GC-(\d+)/i, (_, p1) => `SO-GC${p1.padStart(2, '0')}`);
-    shortened = shortened.replace(/^SO-BAL-(\d+)/i, (_, p1) => `SO-BAL${p1.padStart(2, '0')}`);
-    shortened = shortened.replace(/^PO-COD-(\d+)/i, (_, p1) => `PO-COD${p1.padStart(2, '0')}`);
-    return shortened;
-};
 
 export default function Dashboard() {
     const { user } = useContext(AuthContext);
@@ -1046,12 +1035,7 @@ export default function Dashboard() {
             {/* CASH SALES | GCASH SALES | TOTAL SALES                      */}
             {/* 3 Standalone Direct-Link KPI Cards (Identical Box Styling)   */}
             {/* ============================================================ */}
-            <div style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-                gap: '12px',
-                marginBottom: '16px'
-            }}>
+            <div className="kpi-grid-3" style={{ marginBottom: '16px' }}>
                 {/* 1. Cash Sales */}
                 <div
                     onClick={() => navigateToSalesHistory({ paymentMethod: 'CASH' })}
@@ -1201,12 +1185,7 @@ export default function Dashboard() {
             {/* OPERATIONAL KPI CARDS (ROUNDED BORDER & COLORED)             */}
             {/* Today's Profit | Tx | Void / Return | Low Stock              */}
             {/* ============================================================ */}
-            <div style={{
-                display: 'grid',
-                gridTemplateColumns: isAdmin ? 'repeat(4, minmax(0, 1fr))' : 'repeat(3, minmax(0, 1fr))',
-                gap: '12px',
-                marginBottom: '24px'
-            }}>
+            <div className={isAdmin ? 'kpi-grid-4' : 'kpi-grid-3'} style={{ marginBottom: '24px' }}>
 
                 {/* 2. Today's Profit (Admin only - Hidden for Staff) */}
                 {isAdmin && (
@@ -1233,13 +1212,13 @@ export default function Dashboard() {
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
-                                color: '#10b981'
+                                color: 'var(--text-success)'
                             }}>
                                 <DollarSign size={18} />
                             </div>
                         </div>
                         <div style={{ marginTop: '8px' }}>
-                            <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#10b981', lineHeight: 1.1 }}>
+                            <div style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--text-success)', lineHeight: 1.1 }}>
                                 {loadingKPI ? '...' : formatCurrency(activeKPI.profit)}
                             </div>
                             <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '4px' }}>
@@ -1316,11 +1295,11 @@ export default function Dashboard() {
                     }}
                     onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '0 6px 16px rgba(234, 88, 12, 0.18)'; }}
                     onMouseLeave={(e) => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = 'var(--glass-shadow)'; }}
-                    title="Click to view Today's Voided Sales in Sales History"
+                    title={timeframe === 'today' ? "Click to view Today's Voided Sales in Sales History" : `Click to view ${dateRange.periodTitle} Voided Sales in Sales History`}
                 >
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
                         <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                            Voided Sales Today
+                            {timeframe === 'today' ? 'Voided Sales Today' : `${dateRange.periodTitle} Voided Sales`}
                         </span>
                         <div style={{
                             width: '32px',
@@ -1505,14 +1484,14 @@ export default function Dashboard() {
                             <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
                                 Stock Restored
                             </span>
-                            <div style={{ fontSize: '1.45rem', fontWeight: 800, color: '#10b981', marginTop: '2px', lineHeight: 1.1 }}>
+                            <div style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--text-success)', marginTop: '2px', lineHeight: 1.1 }}>
                                 {returnsTracker.total_items_restored || 0} units
                             </div>
                             <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '3px' }}>
                                 Restored to sellable inventory
                             </div>
                         </div>
-                        <div style={{ width: '38px', height: '38px', borderRadius: '8px', background: 'rgba(16, 185, 129, 0.12)', color: '#10b981', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <div style={{ width: '38px', height: '38px', borderRadius: '8px', background: 'rgba(16, 185, 129, 0.12)', color: 'var(--text-success)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                             <Package size={18} />
                         </div>
                     </div>
@@ -1670,7 +1649,7 @@ export default function Dashboard() {
                                                 <div style={{ fontSize: '0.80rem', color: 'var(--text-main)', fontWeight: 600 }}>
                                                     {item.items_summary || `${item.items_qty || 1} units`}
                                                 </div>
-                                                <div style={{ fontSize: '0.70rem', color: '#10b981', marginTop: '2px' }}>
+                                                <div style={{ fontSize: '0.70rem', color: 'var(--text-success)', marginTop: '2px' }}>
                                                     ✓ {item.items_qty || 1} unit(s) restored to stock
                                                 </div>
                                             </td>
@@ -1763,7 +1742,7 @@ export default function Dashboard() {
                                 title="Request restock for all low-stock items at once and notify owner via Gmail"
                             >
                                 <Mail size={14} />
-                                <span>✉ Request Restock ({selectedLowStockIds.length > 0 ? `${selectedLowStockIds.length} Selected` : `${selectableLowStockItems.length} Low-Stock`})</span>
+                                <span>Request Restock ({selectedLowStockIds.length > 0 ? `${selectedLowStockIds.length} Selected` : `${selectableLowStockItems.length} Low-Stock`})</span>
                             </button>
                         )}
                         {isAdmin && (
@@ -2006,7 +1985,7 @@ export default function Dashboard() {
                                                         </span>
                                                     </td>
                                                     <td style={{ padding: '8px 12px', fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                                                        {req.notes || '—'}
+                                                        {req.notes || '-'}
                                                     </td>
                                                     <td style={{ padding: '8px 12px', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
                                                         {formatAuditDate(req.created_at)}
@@ -2020,7 +1999,7 @@ export default function Dashboard() {
                                                                 padding: '2px 8px',
                                                                 borderRadius: '6px',
                                                                 background: 'rgba(245, 158, 11, 0.15)',
-                                                                color: '#f59e0b',
+                                                                color: 'var(--warning-text)',
                                                                 border: '1px solid rgba(245, 158, 11, 0.35)',
                                                                 fontSize: '0.72rem',
                                                                 fontWeight: 700
@@ -2036,7 +2015,7 @@ export default function Dashboard() {
                                                                 padding: '2px 8px',
                                                                 borderRadius: '6px',
                                                                 background: 'rgba(16, 185, 129, 0.15)',
-                                                                color: '#10b981',
+                                                                color: 'var(--text-success)',
                                                                 border: '1px solid rgba(16, 185, 129, 0.35)',
                                                                 fontSize: '0.72rem',
                                                                 fontWeight: 700
@@ -2096,7 +2075,7 @@ export default function Dashboard() {
                                     display: 'flex',
                                     alignItems: 'center',
                                     justifyContent: 'center',
-                                    color: '#f59e0b'
+                                    color: 'var(--warning-text)'
                                 }}>
                                     <Send size={16} />
                                 </div>
@@ -2191,9 +2170,9 @@ export default function Dashboard() {
                                         onChange={(e) => setRestockFormData({ ...restockFormData, priority: e.target.value })}
                                         disabled={restockSubmitting}
                                     >
-                                        <option value="NORMAL">🟢 Normal (Shelf Replenish)</option>
-                                        <option value="HIGH">🟡 High Priority (Fast Moving)</option>
-                                        <option value="URGENT">🔴 Urgent (Customer Waiting / 0 Out)</option>
+                                        <option value="NORMAL">Normal (Shelf Replenish)</option>
+                                        <option value="HIGH">High Priority (Fast Moving)</option>
+                                        <option value="URGENT">Urgent (Customer Waiting / 0 Out)</option>
                                     </select>
                                 </div>
 
@@ -2224,7 +2203,7 @@ export default function Dashboard() {
                                 paddingTop: '4px',
                                 borderTop: '1px solid var(--border)'
                             }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.78rem', color: '#1877f2' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.78rem', color: 'var(--info-link)' }}>
                                     <Mail size={15} />
                                     <span><strong>Owner Gmail Notification:</strong> Submitting will send an automated restock alert email to the Owner.</span>
                                 </div>
@@ -2290,7 +2269,7 @@ export default function Dashboard() {
                                     display: 'flex',
                                     alignItems: 'center',
                                     justifyContent: 'center',
-                                    color: '#f59e0b'
+                                    color: 'var(--warning-text)'
                                 }}>
                                     <Mail size={16} />
                                 </div>
@@ -2316,7 +2295,7 @@ export default function Dashboard() {
 
                         <form onSubmit={handleSubmitBulkRestock} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                             {/* Urgency & Notes Row */}
-                            <div style={{ display: 'grid', gridTemplateColumns: '200px 1fr', gap: '12px' }}>
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '12px' }}>
                                 <div>
                                     <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '5px' }}>
                                         Restock Urgency *
@@ -2328,9 +2307,9 @@ export default function Dashboard() {
                                         onChange={(e) => setBulkRestockPriority(e.target.value)}
                                         disabled={bulkRestockSubmitting}
                                     >
-                                        <option value="NORMAL">🟢 Normal (Shelf Replenish)</option>
-                                        <option value="HIGH">🟡 High Priority (Fast Moving)</option>
-                                        <option value="URGENT">🔴 Urgent (Customer Waiting / 0 Out)</option>
+                                        <option value="NORMAL">Normal (Shelf Replenish)</option>
+                                        <option value="HIGH">High Priority (Fast Moving)</option>
+                                        <option value="URGENT">Urgent (Customer Waiting / 0 Out)</option>
                                     </select>
                                 </div>
 
@@ -2462,7 +2441,7 @@ export default function Dashboard() {
                                 paddingTop: '4px',
                                 borderTop: '1px solid var(--border)'
                             }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.78rem', color: '#1877f2' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.78rem', color: 'var(--info-link)' }}>
                                     <Mail size={15} />
                                     <span><strong>Owner Gmail Notification:</strong> Submitting will email this complete restock list to the Owner.</span>
                                 </div>
@@ -2523,7 +2502,7 @@ export default function Dashboard() {
                                 <CheckSquare size={16} color={selectedLowStockIds.length > 0 ? '#f59e0b' : 'var(--text-muted)'} />
                                 <span style={{ fontWeight: 700, color: 'var(--text-main)' }}>
                                     {selectedLowStockIds.length > 0 ? (
-                                        <>Selected <strong style={{ color: '#f59e0b' }}>{selectedLowStockIds.length}</strong> of {selectableLowStockItems.length} low-stock parts</>
+                                        <>Selected <strong style={{ color: 'var(--warning-text)' }}>{selectedLowStockIds.length}</strong> of {selectableLowStockItems.length} low-stock parts</>
                                     ) : (
                                         <>Choice 1: Select items with checkboxes • Choice 2: Click "Request Restock"</>
                                     )}
@@ -2560,7 +2539,7 @@ export default function Dashboard() {
                                             }}
                                         >
                                             <Mail size={13} />
-                                            <span>✉ Request Restock ({selectedLowStockIds.length} Selected)</span>
+                                            <span>Request Restock ({selectedLowStockIds.length} Selected)</span>
                                         </button>
                                     </>
                                 ) : (
@@ -2643,7 +2622,7 @@ export default function Dashboard() {
                                                         {hasPendingRequest && (
                                                             <span style={{
                                                                 background: 'rgba(245, 158, 11, 0.15)',
-                                                                color: '#f59e0b',
+                                                                color: 'var(--warning-text)',
                                                                 border: '1px solid rgba(245, 158, 11, 0.35)',
                                                                 padding: '1px 6px',
                                                                 borderRadius: '4px',
@@ -2702,7 +2681,7 @@ export default function Dashboard() {
                                                         <strong style={{ color: isAdmin ? 'var(--primary)' : 'var(--text-main)', textDecoration: isAdmin ? 'underline' : 'none' }}>
                                                             {item.supplier_name || 'Brembo & RCB Hub'}
                                                         </strong>
-                                                        <span style={{ background: 'rgba(24, 119, 242, 0.15)', color: '#1877f2', padding: '1px 5px', borderRadius: '4px', fontSize: '0.65rem', fontWeight: 700 }}>FB</span>
+                                                        <span style={{ background: 'rgba(24, 119, 242, 0.15)', color: 'var(--info-link)', padding: '1px 5px', borderRadius: '4px', fontSize: '0.65rem', fontWeight: 700 }}>FB</span>
                                                     </div>
                                                     <div style={{ fontSize: '0.70rem', color: 'var(--text-muted)' }}>
                                                         {item.contact_person || ''}{isAdmin ? (item.contact_person ? ' • View Supplier ➔' : 'View Supplier ➔') : ''}
@@ -2730,7 +2709,7 @@ export default function Dashboard() {
                                                                     <Check size={12} />
                                                                     <span>Approve ({item.restock_requested_qty})</span>
                                                                 </button>
-                                                                <span style={{ fontSize: '0.66rem', color: '#f59e0b', fontWeight: 700 }}>
+                                                                <span style={{ fontSize: '0.66rem', color: 'var(--warning-text)', fontWeight: 700 }}>
                                                                     Req by {item.restock_staff_name}
                                                                 </span>
                                                             </div>
@@ -2762,7 +2741,7 @@ export default function Dashboard() {
                                                                     padding: '3px 8px',
                                                                     borderRadius: '6px',
                                                                     background: 'rgba(245, 158, 11, 0.15)',
-                                                                    color: '#f59e0b',
+                                                                    color: 'var(--warning-text)',
                                                                     border: '1px solid rgba(245, 158, 11, 0.35)',
                                                                     fontSize: '0.72rem',
                                                                     fontWeight: 700
@@ -2885,8 +2864,8 @@ export default function Dashboard() {
                                                 <span style={{ color: 'var(--primary)' }}>{st.username}</span>
                                             </td>
                                             <td>
-                                                <span className={`badge-pill ${st.role === 'admin' ? 'badge-admin' : 'badge-staff'}`} style={{ textTransform: 'capitalize' }}>
-                                                    {st.role}
+                                                <span className={`badge-pill ${st.role === 'admin' ? 'badge-admin' : 'badge-staff'}`}>
+                                                    {formatRoleLabel(st.role)}
                                                 </span>
                                             </td>
                                             <td style={{ textAlign: 'center', fontWeight: 'bold' }}>
@@ -2918,7 +2897,7 @@ export default function Dashboard() {
             {/* OPERATIONAL RECORDS TABS                                     */}
             {/* Tab 1: Recent Counter Activity | Tab 2: Top 5 Fast Moving    */}
             {/* ============================================================ */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: '20px', marginBottom: '24px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))', gap: '20px', marginBottom: '24px' }}>
                 {/* 1. RECENT COUNTER ACTIVITY */}
                 <div className="glass-panel" style={{ padding: '20px', borderRadius: '12px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '8px' }}>
@@ -3100,7 +3079,7 @@ export default function Dashboard() {
                                                 </td>
                                             ) : (
                                                 <td style={{ padding: '8px 10px', textAlign: 'center', fontWeight: 700, color: 'var(--text-main)' }}>
-                                                    {item.current_stock ?? item.stock ?? '—'}
+                                                    {item.current_stock ?? item.stock ?? '-'}
                                                 </td>
                                             )}
                                         </tr>
@@ -3661,7 +3640,7 @@ export default function Dashboard() {
 
                             <div style={{ marginBottom: '18px' }}>
                                 <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '5px' }}>
-                                    Reason for Declining (Visible to Staff)
+                                    Reason for Declining (Visible to Staff • Min 10 characters)
                                 </label>
                                 <input
                                     type="text"
@@ -3670,6 +3649,7 @@ export default function Dashboard() {
                                     value={rejectingReason}
                                     onChange={(e) => setRejectingReason(e.target.value)}
                                     placeholder="e.g. Existing stock in backroom shelf / Supplier out of stock"
+                                    minLength={10}
                                     required
                                 />
                             </div>

@@ -290,7 +290,7 @@ export const ReceiptPrint = ({
       {/* Footer */}
       <div style={{ textAlign: 'center', paddingTop: '8px', fontSize: is58mm ? '8px' : '9px' }}>
         <div style={{ textTransform: 'uppercase', fontWeight: 'bold' }}>Thank You For Shopping!</div>
-        <div style={{ color: '#111111', fontWeight: 'bold', marginTop: '2px', textTransform: 'uppercase' }}>ALL SALES FINAL — INSPECTED UPON RELEASE</div>
+        <div style={{ color: '#111111', fontWeight: 'bold', marginTop: '2px', textTransform: 'uppercase' }}>ALL SALES FINAL, INSPECTED UPON RELEASE</div>
         <div style={{ fontSize: is58mm ? '7.5px' : '8px', color: '#777777', marginTop: '2px', textTransform: 'uppercase' }}>
           Official Commercial Sales Invoice
         </div>

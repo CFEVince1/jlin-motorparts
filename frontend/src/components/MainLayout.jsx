@@ -1,4 +1,4 @@
-import { useState, useEffect, useContext } from 'react';
+import { useState, useEffect, useContext, useRef } from 'react';
 import { Outlet, useLocation, useNavigate, NavLink } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import { AuthContext } from '../context/AuthContextValue';
@@ -11,6 +11,7 @@ const MainLayout = () => {
 
     // Mobile / Tablet drawer state (< 1024px)
     const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
+    const menuBtnRef = useRef(null);
 
     // Desktop / Laptop collapsed sidebar state (>= 1024px)
     const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
@@ -40,11 +41,12 @@ const MainLayout = () => {
         setIsMobileNavOpen(false);
     }, [location.pathname]);
 
-    // Handle escape key to close mobile drawer
+    // Handle escape key to close mobile drawer and return focus to trigger
     useEffect(() => {
         const handleKeyDown = (e) => {
             if (e.key === 'Escape' && isMobileNavOpen) {
                 setIsMobileNavOpen(false);
+                requestAnimationFrame(() => menuBtnRef.current?.focus());
             }
         };
         window.addEventListener('keydown', handleKeyDown);
@@ -73,60 +75,69 @@ const MainLayout = () => {
             {/* MOBILE & TABLET TOP HEADER BAR (< 1024px)               */}
             {/* ======================================================== */}
             <header className="mobile-header print-hide">
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
                     <button
+                        ref={menuBtnRef}
                         type="button"
                         onClick={() => setIsMobileNavOpen(prev => !prev)}
                         className="btn-secondary"
                         style={{
-                            width: '40px',
-                            height: '40px',
-                            padding: '0',
+                            minWidth: '44px',
+                            height: '44px',
+                            padding: '0 10px',
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
+                            gap: '6px',
                             borderRadius: '8px',
-                            cursor: 'pointer'
+                            cursor: 'pointer',
+                            flexShrink: 0
                         }}
                         aria-label="Toggle Navigation Menu"
+                        aria-expanded={isMobileNavOpen}
+                        aria-controls="main-sidebar"
                         title="Toggle Menu"
                     >
-                        {isMobileNavOpen ? <X size={22} /> : <Menu size={22} />}
+                        {isMobileNavOpen ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}
+                        <span className="mobile-menu-label" style={{ fontSize: '0.8rem', fontWeight: 600 }}>Menu</span>
                     </button>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
                         <img
                             src="/jlin-logo.png"
                             alt="JLIN Logo"
+                            width={32}
+                            height={32}
                             style={{
                                 width: '32px',
                                 height: '32px',
                                 borderRadius: '50%',
                                 objectFit: 'contain',
                                 border: '1.5px solid var(--primary)',
-                                backgroundColor: '#000000'
+                                backgroundColor: '#000000',
+                                flexShrink: 0
                             }}
                         />
-                        <div>
-                            <div style={{ fontSize: '0.92rem', fontWeight: 800, color: 'var(--text-main)', lineHeight: 1.1 }}>
+                        <div className="mobile-brand-block">
+                            <div className="mobile-brand-title">
                                 JLIN MOTO PARTS
                             </div>
-                            <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                                Inventory & Sales
+                            <div className="mobile-brand-subtitle">
+                                Inventory &amp; Sales
                             </div>
                         </div>
                     </div>
                 </div>
 
                 {/* Right controls: Theme, User badge, Logout */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
                     <button
                         type="button"
                         onClick={toggleTheme}
                         className="btn-secondary"
                         style={{
-                            width: '36px',
-                            height: '36px',
+                            width: '44px',
+                            height: '44px',
                             padding: '0',
                             display: 'flex',
                             alignItems: 'center',
@@ -134,9 +145,10 @@ const MainLayout = () => {
                             borderRadius: '8px',
                             cursor: 'pointer'
                         }}
+                        aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
                         title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
                     >
-                        {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+                        {theme === 'dark' ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
                     </button>
 
                     <NavLink
@@ -146,11 +158,13 @@ const MainLayout = () => {
                             alignItems: 'center',
                             gap: '6px',
                             textDecoration: 'none',
-                            padding: '4px 8px',
+                            minHeight: '44px',
+                            padding: '4px 10px',
                             borderRadius: '8px',
                             background: 'var(--surface-hover)',
                             border: '1px solid var(--border)'
                         }}
+                        aria-label={`View profile for ${currentUser.username || 'User'}`}
                         title="View Profile"
                     >
                         <div style={{
@@ -177,8 +191,8 @@ const MainLayout = () => {
                         onClick={handleLogout}
                         className="btn-secondary"
                         style={{
-                            width: '36px',
-                            height: '36px',
+                            width: '44px',
+                            height: '44px',
                             padding: '0',
                             display: 'flex',
                             alignItems: 'center',
@@ -186,27 +200,22 @@ const MainLayout = () => {
                             borderRadius: '8px',
                             cursor: 'pointer'
                         }}
+                        aria-label="Logout"
                         title="Logout"
                     >
-                        <LogOut size={16} />
+                        <LogOut size={16} aria-hidden="true" />
                     </button>
                 </div>
             </header>
 
-            {/* ======================================================== */}
-            {/* MOBILE & TABLET BACKDROP OVERLAY (< 1024px)              */}
-            {/* ======================================================== */}
             {isMobileNavOpen && (
                 <div
                     className="sidebar-backdrop print-hide"
                     onClick={() => setIsMobileNavOpen(false)}
-                    aria-label="Close navigation overlay"
+                    aria-hidden="true"
                 />
             )}
 
-            {/* ======================================================== */}
-            {/* RESPONSIVE SIDEBAR (DRAWER ON TABLET, DOCKED ON DESKTOP) */}
-            {/* ======================================================== */}
             <aside className={`sidebar-wrapper print-hide ${isMobileNavOpen ? 'mobile-open' : ''} ${isSidebarCollapsed ? 'desktop-collapsed' : 'desktop-expanded'}`}>
                 <Sidebar
                     isCollapsed={isSidebarCollapsed}

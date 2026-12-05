@@ -9,6 +9,22 @@ const { AppValidationError, AppNotFoundError } = require('../utils/errors');
 // Helper: check if string is null/undefined/empty
 const isMissing = (value) => value === undefined || value === null || String(value).trim() === '';
 
+// Helper: restrict supplier links to safe http/https protocols
+const validateSafeExternalUrl = (value, fieldLabel = 'URL') => {
+    if (isMissing(value)) return null;
+    const trimmed = String(value).trim();
+    let parsed;
+    try {
+        parsed = new URL(trimmed);
+    } catch {
+        throw new AppValidationError(`${fieldLabel} must be a valid http:// or https:// URL`);
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new AppValidationError(`${fieldLabel} must use http:// or https://`);
+    }
+    return trimmed;
+};
+
 // Helper: robust boolean parser (handles boolean, numbers, and strings like "false", "0", "true", "1")
 const normalizeBoolean = (value, defaultValue = true) => {
     if (value === undefined || value === null) return defaultValue;
@@ -147,8 +163,8 @@ exports.createSupplier = async (req, res, next) => {
 
         const cleanFbPage = isMissing(fb_page_name) ? trimmedName : String(fb_page_name).trim();
         const cleanSellerContact = isMissing(seller_contact_name) ? trimmedContact : String(seller_contact_name).trim();
-        const cleanMessenger = isMissing(messenger_url) ? null : String(messenger_url).trim();
-        const cleanFbUrl = isMissing(facebook_page_url) ? null : String(facebook_page_url).trim();
+        const cleanMessenger = validateSafeExternalUrl(messenger_url, 'Messenger URL');
+        const cleanFbUrl = validateSafeExternalUrl(facebook_page_url, 'Facebook Page URL');
         const cleanGcashName = isMissing(gcash_account_name) ? null : String(gcash_account_name).trim();
         const cleanGcashNum = isMissing(gcash_account_number) ? null : String(gcash_account_number).trim();
         const cleanBank = isMissing(bank_details) ? null : String(bank_details).trim();
@@ -245,8 +261,8 @@ exports.updateSupplier = async (req, res, next) => {
         const updatedContact = contact_person !== undefined ? (isMissing(contact_person) ? null : String(contact_person).trim()) : existing[0].contact_person;
         const updatedPhone = phone !== undefined ? (isMissing(phone) ? null : String(phone).trim()) : existing[0].phone;
         const updatedEmail = email !== undefined ? (isMissing(email) ? null : String(email).trim()) : existing[0].email;
-        const updatedMessenger = messenger_url !== undefined ? (isMissing(messenger_url) ? null : String(messenger_url).trim()) : existing[0].messenger_url;
-        const updatedFbUrl = facebook_page_url !== undefined ? (isMissing(facebook_page_url) ? null : String(facebook_page_url).trim()) : existing[0].facebook_page_url;
+        const updatedMessenger = messenger_url !== undefined ? validateSafeExternalUrl(messenger_url, 'Messenger URL') : existing[0].messenger_url;
+        const updatedFbUrl = facebook_page_url !== undefined ? validateSafeExternalUrl(facebook_page_url, 'Facebook Page URL') : existing[0].facebook_page_url;
         const updatedGcashName = gcash_account_name !== undefined ? (isMissing(gcash_account_name) ? null : String(gcash_account_name).trim()) : existing[0].gcash_account_name;
         const updatedGcashNum = gcash_account_number !== undefined ? (isMissing(gcash_account_number) ? null : String(gcash_account_number).trim()) : existing[0].gcash_account_number;
         const updatedBank = bank_details !== undefined ? (isMissing(bank_details) ? null : String(bank_details).trim()) : existing[0].bank_details;

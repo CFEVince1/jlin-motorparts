@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import api from '../services/api';
 import toast from 'react-hot-toast';
-import { formatCurrency, formatAuditDate } from '../utils/formatters';
+import { formatCurrency, formatAuditDate, safeExternalUrl } from '../utils/formatters';
 import Spinner from './Spinner';
 
 const COURIER_OPTIONS = [
@@ -222,7 +222,7 @@ const PurchaseOrdersManager = ({ suppliers = [], products = [], onReceiveOrder }
   };
 
   const formatDisplayStatus = (status) => {
-    if (!status) return '—';
+    if (!status) return '-';
     if (status === 'Inspected & Accepted') return 'Accepted';
     if (status === 'Ordered on Messenger') return 'Ordered';
     return status;
@@ -309,7 +309,7 @@ const PurchaseOrdersManager = ({ suppliers = [], products = [], onReceiveOrder }
           background: 'var(--surface)',
           borderRadius: '14px',
           border: '1.5px solid var(--primary)',
-          boxShadow: '0 8px 30px rgba(16, 185, 129, 0.12)',
+          boxShadow: 'var(--glass-shadow)',
           width: '100%',
           padding: '24px',
           marginBottom: '20px'
@@ -709,11 +709,11 @@ const PurchaseOrdersManager = ({ suppliers = [], products = [], onReceiveOrder }
                               </button>
                             )}
 
-                            {o.messenger_url && (
+                            {safeExternalUrl(o.messenger_url) && (
                               <a
-                                href={o.messenger_url}
+                                href={safeExternalUrl(o.messenger_url)}
                                 target="_blank"
-                                rel="noreferrer"
+                                rel="noopener noreferrer"
                                 className="btn-secondary"
                                 style={{ padding: '3px 5px', color: '#0ea5e9', display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}
                                 title="Chat with supplier on Facebook Messenger"

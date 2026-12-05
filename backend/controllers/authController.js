@@ -1,4 +1,5 @@
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const db = require('../config/db');
 
@@ -102,7 +103,8 @@ exports.login = async (req, res) => {
             id: user.id,
             username: user.username,
             role: isAdmin ? 'admin' : 'staff',
-            tokenVersion
+            tokenVersion,
+            jti: crypto.randomUUID(),
         };
 
         const token = jwt.sign(payload, process.env.JWT_SECRET, { expiresIn: '1d' });
@@ -120,7 +122,7 @@ exports.login = async (req, res) => {
                 username: user.username,
                 full_name: user.full_name,
                 role: user.role,
-                pin: user.pin,
+                has_pin: Boolean(user.pin),
                 is_active: user.is_active,
                 token_version: tokenVersion
             }
@@ -135,21 +137,31 @@ exports.login = async (req, res) => {
 exports.logout = async (req, res) => {
     try {
         let userId = req.user?.id;
+        let decodedToken = null;
 
-        if (!userId) {
-            const authHeader = req.header('Authorization');
-            const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : authHeader;
-            if (token) {
-                try {
-                    // Cryptographically verify signature using server secret (ignoring expiration so expiring tokens can still revoke)
-                    const decoded = jwt.verify(token, process.env.JWT_SECRET, { ignoreExpiration: true });
-                    if (decoded && decoded.id) {
-                        userId = decoded.id;
-                    }
-                } catch (e) {
-                    console.warn('[Auth Logout] Invalid token signature on logout attempt');
+        const authHeader = req.header('Authorization');
+        const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : authHeader;
+        if (token) {
+            try {
+                // Cryptographically verify signature using server secret (ignoring expiration so expiring tokens can still revoke)
+                decodedToken = jwt.verify(token, process.env.JWT_SECRET, { ignoreExpiration: true });
+                if (!userId && decodedToken?.id) {
+                    userId = decodedToken.id;
                 }
+            } catch (e) {
+                console.warn('[Auth Logout] Invalid token signature on logout attempt');
             }
+        }
+
+        if (decodedToken?.jti) {
+            const expEpoch = Number(decodedToken.exp) || (Math.floor(Date.now() / 1000) + 86400);
+            try {
+                await db.query(
+                    'INSERT IGNORE INTO revoked_tokens (jti, user_id, expires_at) VALUES (?, ?, FROM_UNIXTIME(?))',
+                    [decodedToken.jti, userId || null, expEpoch]
+                );
+                await db.query('DELETE FROM revoked_tokens WHERE expires_at <= NOW()');
+            } catch (_) {}
         }
 
         if (userId) {

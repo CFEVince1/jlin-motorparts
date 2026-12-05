@@ -424,7 +424,7 @@ export const Purchasing = () => {
         value: '__NEW_PRODUCT__',
         targetType: '__NEW_PRODUCT__',
         productId: '__NEW__',
-        label: '✨ + Put New Product (Register to Catalog)...',
+        label: '+ Put New Product (Register to Catalog)...',
         lotStock: 0,
         costPrice: 0
       });
@@ -625,7 +625,7 @@ export const Purchasing = () => {
 
     setIsIntakeExpanded(true);
     if (foundExisting) {
-      toast.success(`"${product.product_name || product.name}" already in delivery check (Row #${targetIndex + 1}) — incremented quantity!`);
+      toast.success(`"${product.product_name || product.name}" already in delivery check (Row #${targetIndex + 1}), incremented quantity!`);
     } else {
       toast.success(`Added "${product.product_name || product.name}" to delivery check!`);
     }
@@ -721,7 +721,7 @@ export const Purchasing = () => {
         costPrice: '',
         lotStock: 0
       }]);
-      toast('Row cleared', { icon: '🧹' });
+      toast('Row cleared');
       return;
     }
     setLineItems(prev => prev.filter((_, i) => i !== index));
@@ -1172,8 +1172,8 @@ export const Purchasing = () => {
 Regarding our delivery DR #${data.referenceNo} delivered by ${data.driverName || 'Truck Driver'} via Supplier Company Truck:
 
 Our receiving staff physically inspected the box upon arrival before your driver departed:
-✅ Accepted into Store Stock: ${data.totalAcceptedUnits} good units (₱${data.totalAcceptedAmount.toLocaleString()})
-❌ REJECTED & RETURNED TO DRIVER: ${data.totalRejectedUnits} damaged units (-₱${data.totalRejectedAmount.toLocaleString()})
+Accepted into Store Stock: ${data.totalAcceptedUnits} good units (₱${data.totalAcceptedAmount.toLocaleString()})
+Rejected & Returned to Driver: ${data.totalRejectedUnits} damaged units (-₱${data.totalRejectedAmount.toLocaleString()})
 
 Items Handed Back to Driver on the Spot:
 ${itemsText}
@@ -2030,7 +2030,7 @@ Please confirm the returned items with your rider. Thank you! - JLIN Moto Parts`
 
                                         return (
                                           <option key={opt.value} value={opt.value} disabled={isDuplicate}>
-                                            {opt.label}{isDuplicate ? ` — [Already in Row #${existingIdx + 1}]` : ''}
+                                            {opt.label}{isDuplicate ? ` [Already in Row #${existingIdx + 1}]` : ''}
                                           </option>
                                         );
                                       })}
@@ -2039,7 +2039,7 @@ Please confirm the returned items with your rider. Thank you! - JLIN Moto Parts`
                                     {prod && (
                                       <div style={{ marginTop: '5px', fontSize: '0.74rem', color: 'var(--text-muted)', lineHeight: 1.3 }}>
                                         <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                                          {prod.part_number ? `${prod.part_number} — ${prod.product_name || prod.name}` : (prod.product_name || prod.name)}
+                                          {prod.part_number ? `${prod.part_number} - ${prod.product_name || prod.name}` : (prod.product_name || prod.name)}
                                         </div>
                                         {formatProdSpecs(prod) && (
                                           <div style={{ color: 'var(--text-muted)', fontSize: '0.71rem' }}>
@@ -2676,7 +2676,7 @@ Please confirm the returned items with your rider. Thank you! - JLIN Moto Parts`
                               color: rec.payment_source === 'cash_drawer' ? '#d97706' : 'var(--text-muted)',
                               marginTop: '2px'
                             }}>
-                              {rec.payment_source === 'cash_drawer' ? '💵 POS Cash Drawer' : '💳 Owner Funds'}
+                              {rec.payment_source === 'cash_drawer' ? 'POS Cash Drawer' : 'Owner Funds'}
                             </div>
                           </td>
 
@@ -2836,7 +2836,7 @@ Please confirm the returned items with your rider. Thank you! - JLIN Moto Parts`
               <div style={{ gridColumn: 'span 2' }}>
                 <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.74rem' }}>Payment Source (Net Settled)</span>
                 <strong style={{ color: 'var(--text-main)', fontSize: '0.86rem' }}>
-                  💳 Paid in Cash by Owner (₱0.00 POS Drawer Impact)
+                  Paid in Cash by Owner (₱0.00 POS Drawer Impact)
                 </strong>
               </div>
             </div>
@@ -3101,7 +3101,7 @@ Please confirm the returned items with your rider. Thank you! - JLIN Moto Parts`
               <div style={{ gridColumn: 'span 2' }}>
                 <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.75rem' }}>Paid From / Settlement Source</span>
                 <strong style={{ color: 'var(--text-main)', fontSize: '0.85rem' }}>
-                  💳 Paid in Cash by Owner (Owner Funds • ₱0.00 POS Drawer Impact)
+                  Paid in Cash by Owner (Owner Funds, ₱0.00 POS Drawer Impact)
                 </strong>
               </div>
             </div>
@@ -3139,7 +3139,7 @@ Please confirm the returned items with your rider. Thank you! - JLIN Moto Parts`
                             )}
                             {isRej && (
                               <div style={{ fontSize: '0.72rem', color: 'var(--danger)', marginTop: '2px' }}>
-                                ⚠️ Rejected: {it.rejection_reason || 'Defective on arrival'}
+                                Rejected: {it.rejection_reason || 'Defective on arrival'}
                               </div>
                             )}
                           </td>

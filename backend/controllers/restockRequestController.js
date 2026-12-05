@@ -373,13 +373,15 @@ exports.approveRestockRequest = async (req, res) => {
         await connection.query(`
             INSERT INTO audit_logs (
                 user_id, user_name, user_role, module, action_type,
-                entity_type, entity_id, reference_id, reason, created_at
-            ) VALUES (?, ?, 'admin', 'PURCHASING', 'Restock Request Approved', 'restock_request', ?, ?, ?, NOW())
+                entity_type, entity_id, reference_id, old_value, new_value, reason, created_at
+            ) VALUES (?, ?, 'admin', 'PURCHASING', 'Restock Request Approved', 'restock_request', ?, ?, ?, ?, ?, NOW())
         `, [
             adminId,
             adminName,
             String(requestId),
             poNumber || `REQ-${requestId}`,
+            'Status: PENDING',
+            `Status: APPROVED (+${finalQty} pcs${poNumber ? ` • ${poNumber}` : ''})`,
             `Approved ${finalQty} units for ${request.part_number} (${request.product_name}). ${poNumber ? `Generated ${poNumber}.` : ''}`
         ]);
 
@@ -409,7 +411,14 @@ exports.rejectRestockRequest = async (req, res) => {
         const requestId = Number(req.params.id);
         const adminId = req.user?.id || 1;
         const adminName = req.user?.username || 'admin';
-        const { reason = 'Declined by Admin' } = req.body;
+        const { reason } = req.body || {};
+        const cleanReason = typeof reason === 'string' ? reason.trim() : '';
+        if (cleanReason.length < 10) {
+            return res.status(400).json({
+                success: false,
+                message: 'Please provide a clear rejection reason (minimum 10 characters).'
+            });
+        }
 
         const [requests] = await db.query('SELECT * FROM restock_requests WHERE id = ?', [requestId]);
         if (requests.length === 0) {
@@ -430,21 +439,23 @@ exports.rejectRestockRequest = async (req, res) => {
                 admin_notes = ?,
                 resolved_at = NOW()
             WHERE id = ?
-        `, [adminId, adminName, reason, requestId]);
+        `, [adminId, adminName, cleanReason, requestId]);
 
         // Audit log
         try {
             await db.query(`
                 INSERT INTO audit_logs (
                     user_id, user_name, user_role, module, action_type,
-                    entity_type, entity_id, reference_id, reason, created_at
-                ) VALUES (?, ?, 'admin', 'PURCHASING', 'Restock Request Rejected', 'restock_request', ?, ?, ?, NOW())
+                    entity_type, entity_id, reference_id, old_value, new_value, reason, created_at
+                ) VALUES (?, ?, 'admin', 'PURCHASING', 'Restock Request Rejected', 'restock_request', ?, ?, ?, ?, ?, NOW())
             `, [
                 adminId,
                 adminName,
                 String(requestId),
                 `REQ-${requestId}`,
-                `Rejected restock request for ${request.part_number}. Reason: ${reason}`
+                'Status: PENDING',
+                `Status: REJECTED`,
+                `Rejected restock request for ${request.part_number}. Reason: ${cleanReason}`
             ]);
         } catch (auditErr) {
             console.error('Failed to log audit for reject restock request:', auditErr);

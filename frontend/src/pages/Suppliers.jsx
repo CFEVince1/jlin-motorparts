@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import api from '../services/api';
 import toast from 'react-hot-toast';
-import { formatCurrency } from '../utils/formatters';
+import { formatCurrency, safeExternalUrl } from '../utils/formatters';
 import QuickAddSupplierModal from '../components/QuickAddSupplierModal';
 import EditSupplierModal from '../components/EditSupplierModal';
 
@@ -294,13 +294,13 @@ export const Suppliers = ({ asTab = false, onDirectReceive, onSupplierCreated: p
                                   FB: {supplier.fb_page_name}
                                 </div>
                               )}
-                              {supplier.facebook_page_url && (
+                              {safeExternalUrl(supplier.facebook_page_url) && (
                                 <div style={{ marginTop: '2px' }}>
                                   <a
-                                    href={supplier.facebook_page_url}
+                                    href={safeExternalUrl(supplier.facebook_page_url)}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', color: '#1877F2', fontSize: '0.72rem', textDecoration: 'none' }}
+                                    style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', color: 'var(--info-link)', fontSize: '0.72rem', textDecoration: 'none' }}
                                   >
                                     Visit FB Page <ExternalLink size={10} />
                                   </a>
@@ -336,7 +336,7 @@ export const Suppliers = ({ asTab = false, onDirectReceive, onSupplierCreated: p
                               <span>{supplier.address}</span>
                             </div>
                           ) : (
-                            <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>—</span>
+                            <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>-</span>
                           )}
                         </td>
 

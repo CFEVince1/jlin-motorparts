@@ -62,35 +62,41 @@ const Login = () => {
     };
 
     return (
-        <div style={{
+        <main style={{
             display: 'flex',
             minHeight: '100vh',
-            width: '100vw',
+            width: '100%',
             alignItems: 'center',
             justifyContent: 'center',
             position: 'relative',
             overflow: 'hidden',
-            backgroundColor: '#0a0d0a'
+            backgroundColor: 'var(--bg-dark)'
         }}>
-            {/* Background Graphic: Responsive, Centered & Proportional without distortion */}
-            <div style={{
-                position: 'absolute',
-                inset: 0,
-                backgroundImage: 'url(/custom_login_bg.png)',
-                backgroundPosition: 'center center',
-                backgroundRepeat: 'no-repeat',
-                backgroundSize: 'cover',
-                zIndex: 0
-            }}></div>
+            {/* High-priority hero backdrop for clean decode without CSS background delay */}
+            <img
+                src="/custom_login_bg.png"
+                alt=""
+                width={1024}
+                height={571}
+                fetchPriority="high"
+                style={{
+                    position: 'absolute',
+                    inset: 0,
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'cover',
+                    zIndex: 0
+                }}
+            />
 
-            {/* Subtle radial dark overlay for high contrast and text readability */}
+            {/* Radial scrim behind center panel */}
             <div style={{
                 position: 'absolute',
                 inset: 0,
                 background: 'radial-gradient(ellipse at center, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0.8) 100%)',
                 pointerEvents: 'none',
                 zIndex: 1
-            }}></div>
+            }} />
 
             {/* Center Login Panel */}
             <div style={{
@@ -101,35 +107,35 @@ const Login = () => {
                 textAlign: 'center'
             }}>
                 <div className="glass-panel" style={{
-                    padding: '36px 32px',
-                    backgroundColor: 'rgba(18, 20, 18, 0.90)',
-                    backdropFilter: 'blur(16px)',
-                    border: '1px solid rgba(16, 185, 129, 0.35)',
+                    padding: '32px 28px',
+                    backgroundColor: 'var(--surface)',
+                    border: '1px solid var(--border)',
                     borderRadius: '12px',
-                    boxShadow: '0 20px 40px rgba(0, 0, 0, 0.65), 0 0 30px rgba(16, 185, 129, 0.15)'
+                    boxShadow: '0 16px 36px rgba(0, 0, 0, 0.38)'
                 }}>
                     <img
                         src="/jlin-logo.png"
-                        alt="JLIN Logo"
+                        alt="JLIN Motorparts Logo"
+                        width={96}
+                        height={96}
                         style={{
                             width: '96px',
                             height: '96px',
                             objectFit: 'contain',
                             borderRadius: '50%',
-                            border: '3px solid rgba(16, 185, 129, 0.5)',
-                            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.6), 0 0 20px rgba(16, 185, 129, 0.25)',
+                            border: '2px solid var(--primary)',
                             backgroundColor: '#000000',
-                            margin: '0 auto 16px auto',
+                            margin: '0 auto 14px auto',
                             display: 'block'
                         }}
                     />
-                    <h2 style={{ marginBottom: '6px', color: 'var(--primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', fontSize: '1.5rem', fontWeight: 700 }}>
+                    <h1 className="login-title" style={{ color: 'var(--primary)', fontWeight: 700, textAlign: 'center' }}>
                         JLIN Motorparts
-                    </h2>
-                    <p style={{ color: 'var(--text-muted)', marginBottom: '24px', fontSize: '0.9rem' }}>Inventory & Sales Tracking</p>
+                    </h1>
+                    <p style={{ color: 'var(--text-muted)', marginBottom: '22px', fontSize: '0.9rem' }}>Inventory &amp; Sales Tracking</p>
 
                     {infoMessage && (
-                        <div style={{
+                        <div role="status" style={{
                             padding: '10px 14px',
                             borderRadius: '8px',
                             backgroundColor: 'rgba(16, 185, 129, 0.12)',
@@ -144,62 +150,82 @@ const Login = () => {
                         </div>
                     )}
 
-                    <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                        <input
-                            type="text"
-                            placeholder="Username"
-                            className="input-premium"
-                            value={username}
-                            onChange={(e) => {
-                                setUsername(e.target.value);
-                                if (errorMessage) setErrorMessage('');
-                            }}
-                            required
-                        />
-                        <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                    <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: '14px', textAlign: 'left' }}>
+                        <div>
+                            <label htmlFor="login-username" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-main)', marginBottom: '6px' }}>
+                                Username
+                            </label>
                             <input
-                                type={showPassword ? "text" : "password"}
-                                placeholder="Password"
+                                id="login-username"
+                                type="text"
+                                autoComplete="username"
+                                placeholder="Enter username"
                                 className="input-premium"
-                                style={{ 
-                                    width: '100%', 
-                                    paddingRight: '40px',
-                                    borderColor: errorMessage ? 'var(--danger)' : undefined 
-                                }}
-                                value={password}
+                                value={username}
                                 onChange={(e) => {
-                                    setPassword(e.target.value);
+                                    setUsername(e.target.value);
                                     if (errorMessage) setErrorMessage('');
                                 }}
                                 required
                             />
-                            <button 
-                                type="button" 
-                                aria-label={showPassword ? 'Hide password' : 'Show password'}
-                                onClick={() => setShowPassword(!showPassword)}
-                                style={{ 
-                                    position: 'absolute', 
-                                    right: '12px', 
-                                    background: 'none', 
-                                    border: 'none', 
-                                    color: 'var(--text-muted)', 
-                                    cursor: 'pointer',
-                                    display: 'flex',
-                                    padding: '0'
-                                }}
-                            >
-                                {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
-                            </button>
+                        </div>
+                        <div>
+                            <label htmlFor="login-password" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-main)', marginBottom: '6px' }}>
+                                Password
+                            </label>
+                            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                                <input
+                                    id="login-password"
+                                    type={showPassword ? "text" : "password"}
+                                    autoComplete="current-password"
+                                    placeholder="Enter password"
+                                    className="input-premium"
+                                    style={{ 
+                                        width: '100%', 
+                                        paddingRight: '46px',
+                                        borderColor: errorMessage ? 'var(--danger)' : undefined 
+                                    }}
+                                    value={password}
+                                    onChange={(e) => {
+                                        setPassword(e.target.value);
+                                        if (errorMessage) setErrorMessage('');
+                                    }}
+                                    required
+                                />
+                                <button 
+                                    type="button" 
+                                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                                    onClick={() => setShowPassword(!showPassword)}
+                                    style={{ 
+                                        position: 'absolute', 
+                                        right: '2px',
+                                        width: '44px',
+                                        height: '44px',
+                                        background: 'none', 
+                                        border: 'none', 
+                                        color: 'var(--text-muted)', 
+                                        cursor: 'pointer',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        padding: '0'
+                                    }}
+                                >
+                                    {showPassword ? <EyeOff size={20} aria-hidden="true" /> : <Eye size={20} aria-hidden="true" />}
+                                </button>
+                            </div>
                         </div>
 
-                        <div style={{ textAlign: 'right', marginTop: '-6px' }}>
+                        <div style={{ textAlign: 'right', marginTop: '-4px' }}>
                             <Link 
                                 to="/forgot-password" 
                                 style={{ 
                                     color: 'var(--text-muted)', 
                                     fontSize: '0.85rem', 
                                     textDecoration: 'none',
-                                    transition: 'color 0.2s'
+                                    transition: 'color 0.2s',
+                                    display: 'inline-block',
+                                    padding: '4px 0'
                                 }}
                                 onMouseEnter={(e) => e.target.style.color = 'var(--primary)'}
                                 onMouseLeave={(e) => e.target.style.color = 'var(--text-muted)'}
@@ -209,7 +235,7 @@ const Login = () => {
                         </div>
 
                         {errorMessage && (
-                            <div style={{
+                            <div role="alert" style={{
                                 padding: '10px 14px',
                                 borderRadius: '8px',
                                 backgroundColor: 'rgba(239, 68, 68, 0.12)',
@@ -232,12 +258,12 @@ const Login = () => {
                             style={{ marginTop: '4px', width: '100%' }}
                             disabled={loading}
                         >
-                            <LogIn size={20} /> {loading ? 'Logging in...' : 'Login'}
+                            <LogIn size={18} aria-hidden="true" /> {loading ? 'Logging in...' : 'Login'}
                         </button>
                     </form>
                 </div>
             </div>
-        </div>
+        </main>
     );
 };
 

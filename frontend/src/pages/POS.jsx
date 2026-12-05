@@ -760,6 +760,7 @@ const POS = ({ defaultTab }) => {
     // Manual Discount State (supports fixed ₱ amount or percentage %)
     const [discountType, setDiscountType] = useState('fixed'); // 'fixed' | 'percent'
     const [discountValue, setDiscountValue] = useState('');
+    const [discountApprovalToken, setDiscountApprovalToken] = useState(null);
 
     const cartGrossSubtotal = useMemo(() => {
         return cart.reduce((sum, item) => sum + (Number(item.subtotal) || (Number(item.price || 0) * Number(item.quantity || 1))), 0);
@@ -1084,6 +1085,7 @@ const POS = ({ defaultTab }) => {
         setCart([]);
         setDiscountValue('');
         setDiscountType('fixed');
+        setDiscountApprovalToken(null);
         setTenderedAmount('');
         setCustomerName('');
         setCustomerAddress('');
@@ -1130,7 +1132,7 @@ const POS = ({ defaultTab }) => {
         setActiveTab('register');
 
         if (hasPriceUpdate) {
-            toast('⚠️ Some items had catalog price updates applied.', { icon: '🏷️' });
+            toast('Some items had catalog price updates applied.');
         }
         toast.success(`Resumed cart for ${heldItem.customer_name} (${refreshedItems.length} items)`);
     };
@@ -1207,6 +1209,7 @@ const POS = ({ defaultTab }) => {
 
             setDiscountType(type);
             setDiscountValue(String(val));
+            setDiscountApprovalToken(res.data.discount_approval_token || null);
             toast.success(res.data.message || 'Admin OTP verified! Discount applied to cart.');
             setShowDiscountRequestModal(false);
             setIsOtpRequested(false);
@@ -1231,15 +1234,18 @@ const POS = ({ defaultTab }) => {
 
         setVerifyingDiscountPin(true);
         try {
-            await api.post('/approvals/verify-pin', {
+            const res = await api.post('/approvals/verify-pin', {
                 pin: reqDiscountPin.trim(),
                 action_type: 'DISCOUNT',
+                discount_type: reqDiscountType,
+                discount_value: val,
                 reason: reqDiscountReason.trim() || 'Instant Admin PIN Discount'
             });
 
             // Apply directly to cart discount state
             setDiscountType(reqDiscountType);
             setDiscountValue(String(val));
+            setDiscountApprovalToken(res.data?.discount_approval_token || null);
             toast.success(`Admin PIN verified! Discount applied to cart (${reqDiscountType === 'percent' ? val + '%' : formatCurrency(val)}).`);
             setShowDiscountRequestModal(false);
             setReqDiscountPin('');
@@ -1252,6 +1258,7 @@ const POS = ({ defaultTab }) => {
 
     const handleClearDiscount = () => {
         setDiscountValue('');
+        setDiscountApprovalToken(null);
         setReqDiscountVal('');
         setReqDiscountReason('');
         setReqDiscountPin('');
@@ -1310,6 +1317,7 @@ const POS = ({ defaultTab }) => {
                 discount_amount: calculatedDiscount,
                 discount_type: discountType,
                 discount_value: parseFloat(discountValue) || 0,
+                ...(discountApprovalToken ? { discount_approval_token: discountApprovalToken } : {}),
                 cash_amount: cashAmount !== undefined ? Number(cashAmount) : undefined,
                 gcash_amount: gcashAmount !== undefined ? Number(gcashAmount) : undefined,
                 customer_name: customerName || 'Walk-in Customer',
@@ -1355,6 +1363,7 @@ const POS = ({ defaultTab }) => {
             setCart([]);
             setDiscountValue('');
             setDiscountType('fixed');
+            setDiscountApprovalToken(null);
             setReqDiscountVal('');
             setReqDiscountReason('');
             setIsOtpRequested(false);
@@ -1429,7 +1438,7 @@ const POS = ({ defaultTab }) => {
             const activeProducts = resProducts.data.filter(p => p.stock > 0);
             setProducts(activeProducts);
 
-            toast.success(`Order ${orderNo} voided! Items returned to cart — you can now add forgotten items and checkout again.`);
+            toast.success(`Order ${orderNo} voided! Items returned to cart, so you can add forgotten items and checkout again.`);
         } catch (err) {
             toast.error(err.response?.data?.message || err.response?.data?.error || 'Failed to void and reopen sale');
         } finally {
@@ -1643,6 +1652,22 @@ const POS = ({ defaultTab }) => {
                             <strong style={{ fontSize: '0.92rem', color: 'var(--primary)', fontFamily: 'monospace' }}>
                                 {formatCurrency(activeCashFloat.current_cash_balance)}
                             </strong>
+                            {activeCashFloat.assigned_at && ((Date.now() - new Date(activeCashFloat.assigned_at).getTime()) >= 24 * 3600 * 1000) && (
+                                <span
+                                    title="This shift has been open for over 24 hours. Please remit and close it promptly."
+                                    style={{
+                                        fontSize: '0.70rem',
+                                        fontWeight: 800,
+                                        color: '#ef4444',
+                                        background: 'rgba(239, 68, 68, 0.14)',
+                                        border: '1px solid rgba(239, 68, 68, 0.35)',
+                                        borderRadius: '5px',
+                                        padding: '2px 6px'
+                                    }}
+                                >
+                                    Shift &gt;24h - Remit Due
+                                </span>
+                            )}
                         </div>
                     ) : activeCashFloat && Number(activeCashFloat.current_cash_balance || 0) <= 0 ? (
                         <div style={{
@@ -1858,7 +1883,7 @@ const POS = ({ defaultTab }) => {
                                         <input
                                             type="text"
                                             className="input-premium"
-                                            placeholder="e.g. Kuya Rider (Blue Aerox) / John Doe"
+                                            placeholder="Customer name (optional, e.g. Walk-in)"
                                             value={holdCustomerName}
                                             onChange={(e) => setHoldCustomerName(e.target.value)}
                                             style={{ width: '100%', fontSize: '0.88rem', padding: '10px 12px' }}
@@ -2029,7 +2054,7 @@ const POS = ({ defaultTab }) => {
                                                 return liveProd && Math.abs(Number(liveProd.retail_price || liveProd.selling_price || item.price) - Number(item.price)) > 0.009;
                                             }) && (
                                                 <div style={{ fontSize: '0.7rem', color: '#eab308', background: 'rgba(234, 179, 8, 0.12)', border: '1px solid rgba(234, 179, 8, 0.25)', padding: '2px 8px', borderRadius: '4px', display: 'inline-flex', alignItems: 'center', gap: '4px', fontWeight: 600 }}>
-                                                    ⚠️ Price Updated in Catalog
+                                                    Price Updated in Catalog
                                                 </div>
                                             )}
 
@@ -2353,7 +2378,7 @@ const POS = ({ defaultTab }) => {
                                                     onClick={(e) => e.stopPropagation()}
                                                     title="Select Serial Number Lot"
                                                     style={{
-                                                        fontSize: '0.70rem',
+                                                        fontSize: '0.75rem',
                                                         fontFamily: 'monospace',
                                                         fontWeight: 600,
                                                         padding: '1px 6px',
@@ -2361,7 +2386,6 @@ const POS = ({ defaultTab }) => {
                                                         background: 'var(--surface-hover)',
                                                         color: 'var(--primary)',
                                                         border: '1px solid var(--border)',
-                                                        outline: 'none',
                                                         cursor: 'pointer',
                                                         maxWidth: '160px'
                                                     }}
@@ -2377,7 +2401,7 @@ const POS = ({ defaultTab }) => {
                                                     <span style={{
                                                         fontFamily: 'monospace',
                                                         fontWeight: 600,
-                                                        fontSize: '0.70rem',
+                                                        fontSize: '0.75rem',
                                                         color: 'var(--primary)',
                                                         background: 'rgba(22, 163, 74, 0.1)',
                                                         padding: '1px 6px',
@@ -2577,7 +2601,7 @@ const POS = ({ defaultTab }) => {
                             }}
                             title="Cancel replacement mode and clear cart"
                         >
-                            ✕ Cancel
+                            Cancel
                         </button>
                     </div>
                 ) : (
@@ -2723,7 +2747,7 @@ const POS = ({ defaultTab }) => {
                                             </div>
                                             {item.price_updated_flag && (
                                                 <div style={{ fontSize: '0.7rem', color: '#eab308', marginTop: '3px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                                    <span>🏷️ Catalog Price Updated: {formatCurrency(item.old_held_price)} → {formatCurrency(item.price)}</span>
+                                                    <span>Catalog Price Updated: {formatCurrency(item.old_held_price)} to {formatCurrency(item.price)}</span>
                                                 </div>
                                             )}
                                             {item.is_serialized && (
@@ -3320,7 +3344,7 @@ const POS = ({ defaultTab }) => {
                                     }}
                                 >
                                     <div style={{ fontWeight: 800, display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '3px' }}>
-                                        <span>💡 Upgrade or Complete Exchange:</span>
+                                        <span>Upgrade or Complete Exchange:</span>
                                     </div>
                                     Customer has <strong>{formatCurrency(replacementRemainingCredit)}</strong> trade-in credit left to spend. You can add more items from the catalog, or pick a pricier upgrade part (e.g. Brembo 4-Piston Caliper). Any upgrade difference will be collected at checkout.
                                 </div>
@@ -3390,7 +3414,7 @@ const POS = ({ defaultTab }) => {
                                     {formatCurrency(totalAmount)}
                                 </span>
                             </div>
-                            <div style={{ textAlign: 'center', fontSize: '0.74rem', color: '#94a3b8', marginBottom: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}><span>Part inspected with customer — Sold As-Is (No Return / No Refund)</span></div>
+                            <div style={{ textAlign: 'center', fontSize: '0.74rem', color: 'var(--text-muted)', marginBottom: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}><span>Part inspected with customer, Sold As-Is (No Return / No Refund)</span></div>
                             <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 2fr', gap: '8px' }}>
                                 <button
                                     type="button"
@@ -3694,7 +3718,7 @@ const POS = ({ defaultTab }) => {
                                                     return liveProd && Math.abs(Number(liveProd.retail_price || liveProd.selling_price || item.price) - Number(item.price)) > 0.009;
                                                 }) && (
                                                     <div style={{ fontSize: '0.7rem', color: '#eab308', background: 'rgba(234, 179, 8, 0.12)', border: '1px solid rgba(234, 179, 8, 0.25)', padding: '2px 8px', borderRadius: '4px', display: 'inline-flex', alignItems: 'center', gap: '4px', fontWeight: 600, marginTop: '4px' }}>
-                                                        ⚠️ Price Updated in Catalog
+                                                        Price Updated in Catalog
                                                     </div>
                                                 )}
                                             </div>

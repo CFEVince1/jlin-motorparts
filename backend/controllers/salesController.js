@@ -1,4 +1,5 @@
 const db = require('../config/db');
+const jwt = require('jsonwebtoken');
 const { applyMovement } = require('../services/inventoryService');
 const { logCashMovement, closePastDayActiveFloats } = require('../services/cashMovementService');
 const { AppValidationError } = require('../utils/errors');
@@ -247,6 +248,61 @@ exports.checkout = async (req, res, next) => {
             throw new AppValidationError(
                 `Discount exceeds allowable limit / below cost. Final total cannot drop below item cost (puhunan: ₱${(totalCostCentavos / 100).toFixed(2)}). Maximum allowable discount is ₱${(maxDiscountCentavos / 100).toFixed(2)}.`
             );
+        }
+
+        // Security: Non-admin cashiers must supply a valid single-use Admin PIN/OTP discount approval token
+        const callerRole = (req.user?.role || '').toLowerCase();
+        if (discountCentavos > 0 && callerRole !== 'admin') {
+            const discountToken = req.body.discount_approval_token || req.body.discountApprovalToken;
+            if (!discountToken || typeof discountToken !== 'string') {
+                await connection.rollback();
+                return res.status(403).json({
+                    message: 'Admin approval token required to apply a POS discount.'
+                });
+            }
+            let decodedDiscount;
+            try {
+                decodedDiscount = jwt.verify(discountToken, process.env.JWT_SECRET);
+            } catch (tokenErr) {
+                await connection.rollback();
+                return res.status(403).json({
+                    message: 'Discount approval token is invalid or expired. Please request Admin approval again.'
+                });
+            }
+            if (
+                decodedDiscount.purpose !== 'pos_discount' ||
+                !decodedDiscount.jti ||
+                Number(decodedDiscount.cashier_id) !== Number(userId)
+            ) {
+                await connection.rollback();
+                return res.status(403).json({
+                    message: 'Discount approval token is not authorized for this cashier session.'
+                });
+            }
+            const authorizedVal = Number(decodedDiscount.discount_value || 0);
+            const authorizedMaxCentavos = (decodedDiscount.discount_type === 'percent' || decodedDiscount.discount_type === 'percentage')
+                ? Math.round((grossSubtotalCentavos * authorizedVal) / 100)
+                : Math.round(authorizedVal * 100);
+            if (discountCentavos > authorizedMaxCentavos + 1) {
+                await connection.rollback();
+                return res.status(403).json({
+                    message: 'Discount amount exceeds the Admin-approved value.'
+                });
+            }
+            try {
+                await connection.query(
+                    'INSERT INTO revoked_tokens (jti, user_id, expires_at) VALUES (?, ?, FROM_UNIXTIME(?))',
+                    [decodedDiscount.jti, userId, Number(decodedDiscount.exp) || Math.floor(Date.now() / 1000) + 900]
+                );
+            } catch (consumeErr) {
+                if (consumeErr.code === 'ER_DUP_ENTRY') {
+                    await connection.rollback();
+                    return res.status(403).json({
+                        message: 'Discount approval token has already been used. Please request a fresh Admin approval.'
+                    });
+                }
+                throw consumeErr;
+            }
         }
 
         const finalTotalCentavos = Math.max(0, grossSubtotalCentavos - discountCentavos);
@@ -1085,8 +1141,8 @@ exports.getSaleById = async (req, res, next) => {
                 si.id AS sale_item_id,
                 si.product_id,
                 si.quantity,
-                COALESCE(si.returned_quantity, 0) AS returned_quantity,
-                GREATEST(0, si.quantity - COALESCE(si.returned_quantity, 0)) AS available_to_return,
+                (COALESCE(si.qty_returned, 0) + COALESCE(si.qty_swapped, 0)) AS returned_quantity,
+                GREATEST(0, si.quantity - COALESCE(si.qty_returned, 0) - COALESCE(si.qty_swapped, 0)) AS available_to_return,
                 si.price,
                 si.subtotal,
                 si.part_number,
@@ -1111,7 +1167,8 @@ exports.getSaleById = async (req, res, next) => {
                 si.id,
                 si.product_id,
                 si.quantity,
-                si.returned_quantity,
+                si.qty_returned,
+                si.qty_swapped,
                 si.price,
                 si.subtotal,
                 si.part_number,
@@ -1121,23 +1178,29 @@ exports.getSaleById = async (req, res, next) => {
                 p.is_serialized
         `, [id]);
 
-        // Fetch any existing return records for this sale
-        const [returns] = await db.query(`
-            SELECT sr.id, sr.return_number, sr.total_refund_amount, sr.refund_payment_method, sr.reason, sr.created_at, u.username as cashier
-            FROM sale_returns sr
-            JOIN users u ON sr.user_id = u.id
-            WHERE sr.sale_id = ?
-            ORDER BY sr.created_at DESC
-        `, [id]);
+        // Fetch any existing return records for this sale (optional on All-Sales-Final schema)
+        let returns = [];
+        try {
+            const [returnRows] = await db.query(`
+                SELECT sr.id, sr.return_number, sr.total_refund_amount, sr.refund_payment_method, sr.reason, sr.created_at, u.username as cashier
+                FROM sale_returns sr
+                JOIN users u ON sr.user_id = u.id
+                WHERE sr.sale_id = ?
+                ORDER BY sr.created_at DESC
+            `, [id]);
+            returns = returnRows;
 
-        for (const ret of returns) {
-            const [retItems] = await db.query(`
-                SELECT sri.*, p.name as product_name, p.part_number, p.brand, p.size
-                FROM sale_return_items sri
-                JOIN products p ON sri.product_id = p.id
-                WHERE sri.sale_return_id = ?
-            `, [ret.id]);
-            ret.items = retItems;
+            for (const ret of returns) {
+                const [retItems] = await db.query(`
+                    SELECT sri.*, p.name as product_name, p.part_number, p.brand, p.size
+                    FROM sale_return_items sri
+                    JOIN products p ON sri.product_id = p.id
+                    WHERE sri.sale_return_id = ?
+                `, [ret.id]);
+                ret.items = retItems;
+            }
+        } catch (retErr) {
+            console.warn('Skipping sale_returns lookup:', retErr.message);
         }
 
         // Fetch any existing item swaps / replacements for this sale
@@ -1380,30 +1443,36 @@ exports.voidAndReopen = async (req, res, next) => {
             [reason, saleId]
         );
 
-                // Deduct physical cash portion from active drawer if voided sale had cash and active float is open
-        const voidCash = Number(sale.cash_amount || (sale.payment_method === 'Cash' ? sale.total_amount : 0));
-        if (voidCash > 0 && activeFloat) {
+                // Deduct physical cash/gcash sales from active drawer if voided sale belongs to active shift
+        const pmVoid = String(sale.payment_method || '').toLowerCase();
+        const voidCash = Number(sale.cash_amount || (pmVoid === 'cash' ? sale.total_amount : 0));
+        const voidGcash = Number(sale.gcash_amount || (pmVoid === 'gcash' ? sale.total_amount : 0));
+        if (activeFloat) {
             const prevBal = Number(activeFloat.current_cash_balance || 0);
-            const newBal = Math.max(0, Math.round((prevBal - voidCash) * 100) / 100);
+            const newBal = voidCash > 0 ? Math.max(0, Math.round((prevBal - voidCash) * 100) / 100) : prevBal;
             await connection.query(
                 `UPDATE cash_floats SET 
                     current_cash_balance = ?,
                     expected_cash = ?,
-                    cash_sales = GREATEST(0, cash_sales - ?)
+                    cash_sales = GREATEST(0, COALESCE(cash_sales, 0) - ?),
+                    gcash_sales = GREATEST(0, COALESCE(gcash_sales, 0) - ?),
+                    sales_count = GREATEST(0, COALESCE(sales_count, 0) - 1)
                  WHERE id = ?`,
-                [newBal, newBal, voidCash, activeFloat.id]
+                [newBal, newBal, voidCash, voidGcash, activeFloat.id]
             );
-            await logCashMovement(connection, {
-                cashFloatId: activeFloat.id,
-                staffId: userId,
-                staffUsername: req.user?.username || 'Staff',
-                movementType: 'SALE_VOID',
-                amount: voidCash,
-                balanceBefore: prevBal,
-                balanceAfter: newBal,
-                referenceId: `VOID-${saleId}`,
-                notes: `Voided cash sale #${sale.order_number || saleId}: -₱${voidCash.toFixed(2)}`
-            });
+            if (voidCash > 0) {
+                await logCashMovement(connection, {
+                    cashFloatId: activeFloat.id,
+                    staffId: userId,
+                    staffUsername: req.user?.username || 'Staff',
+                    movementType: 'SALE_VOID',
+                    amount: voidCash,
+                    balanceBefore: prevBal,
+                    balanceAfter: newBal,
+                    referenceId: `VOID-${saleId}`,
+                    notes: `Voided cash sale #${sale.order_number || saleId}: -₱${voidCash.toFixed(2)}`
+                });
+            }
         }
 
         await connection.commit();
@@ -1496,12 +1565,12 @@ exports.processSaleRefund = async (req, res, next) => {
 
         const sale = sales[0];
 
-        // Authorization check: Cashier who created sale or any Admin
+        // Authorization check: Administrator only
         const roleLower = String(userRole || '').toLowerCase();
-        if (!['admin', 'staff', 'cashier'].includes(roleLower)) {
+        if (roleLower !== 'admin') {
             await connection.rollback();
             return res.status(403).json({
-                message: 'Unauthorized: Staff or Administrator authorization required to process a return/refund'
+                message: 'Unauthorized: Administrator authorization required to process a return/refund'
             });
         }
 
@@ -1535,7 +1604,7 @@ exports.processSaleRefund = async (req, res, next) => {
                 return res.status(422).json({ message: `Invalid return quantity for item "${originalItem.product_name}"` });
             }
 
-            const alreadyReturned = Number(originalItem.returned_quantity || 0);
+            const alreadyReturned = Number(originalItem.qty_returned || 0) + Number(originalItem.qty_swapped || 0);
             const maxReturnable = originalItem.quantity - alreadyReturned;
 
             if (returnQty > maxReturnable) {
@@ -1614,9 +1683,9 @@ exports.processSaleRefund = async (req, res, next) => {
                 ]
             );
 
-            // Update returned_quantity on sale_items
+            // Update qty_returned on sale_items
             await connection.query(
-                'UPDATE sale_items SET returned_quantity = returned_quantity + ? WHERE id = ?',
+                'UPDATE sale_items SET qty_returned = COALESCE(qty_returned, 0) + ? WHERE id = ?',
                 [item.quantity, item.saleItemId]
             );
 
@@ -1852,7 +1921,7 @@ exports.processSaleRefund = async (req, res, next) => {
 
         // 6. Check if all items in this sale are now completely returned
         const [updatedItems] = await connection.query(
-            'SELECT SUM(quantity) as total_sold, SUM(returned_quantity) as total_returned FROM sale_items WHERE sale_id = ?',
+            'SELECT SUM(quantity) as total_sold, SUM(COALESCE(qty_returned, 0) + COALESCE(qty_swapped, 0)) as total_returned FROM sale_items WHERE sale_id = ?',
             [saleId]
         );
         const totalSold = Number(updatedItems[0]?.total_sold || 0);
@@ -2225,6 +2294,9 @@ exports.returnDamageToSupplier = async (req, res, next) => {
     const { historyId, supplierName, remarks } = req.body;
     const userId = req.user?.id;
     const username = req.user?.username || 'admin';
+    if (String(req.user?.role || '').toLowerCase() !== 'admin') {
+        return res.status(403).json({ message: 'Unauthorized: Administrator authorization required' });
+    }
 
     if (!historyId) {
         return res.status(400).json({ message: 'historyId is required' });

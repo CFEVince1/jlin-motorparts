@@ -97,7 +97,7 @@ const Inventory = () => {
   useEffect(() => {
     const qTab = searchParams.get('tab');
     if (!isAdmin) {
-      if (activeTab !== 'catalog') setActiveTab('catalog');
+      setActiveTab('catalog');
       if (qTab) {
         setSearchParams(prev => {
           const next = new URLSearchParams(prev);
@@ -116,7 +116,7 @@ const Inventory = () => {
     } else {
       setActiveTab('catalog');
     }
-  }, [searchParams, isAdmin, activeTab, setSearchParams]);
+  }, [searchParams, isAdmin, setSearchParams]);
 
   const handleTabChange = (tab) => {
     setIsAddProductOpen(false);
@@ -372,7 +372,7 @@ const Inventory = () => {
           color: '#10b981',
           border: '1px solid rgba(16, 185, 129, 0.3)'
         }}>
-          📦 Found Stock
+          Found Stock
         </span>
       );
     }
@@ -387,7 +387,7 @@ const Inventory = () => {
           color: '#ef4444',
           border: '1px solid rgba(239, 68, 68, 0.3)'
         }}>
-          💥 Defect
+          Defect
         </span>
       );
     }
@@ -402,7 +402,7 @@ const Inventory = () => {
           color: '#f59e0b',
           border: '1px solid rgba(245, 158, 11, 0.3)'
         }}>
-          ⚠️ Loss
+          Loss
         </span>
       );
     }
@@ -1394,7 +1394,7 @@ const Inventory = () => {
                         {/* 2. Brand & Category */}
                         <td>
                           <div style={{ fontWeight: 600, color: 'var(--text-main)', fontSize: '0.85rem' }}>
-                            {p.brand || '—'}
+                            {p.brand || '-'}
                           </div>
                           <div style={{ marginTop: '3px' }}>
                             <span style={{
@@ -1447,12 +1447,12 @@ const Inventory = () => {
 
                         {/* 4. Cost / Retail Price */}
                         <td style={{ textAlign: 'right' }}>
-                          <div style={{ fontWeight: 700, color: '#10b981', fontSize: '0.94rem' }}>
+                          <div style={{ fontWeight: 700, color: 'var(--text-success)', fontSize: '0.94rem' }}>
                             {formatCurrency(priceNum)}
                           </div>
                           {isAdmin && (
                             <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                              Cost: {costNum > 0 ? formatCurrency(costNum) : '—'}
+                              Cost: {costNum > 0 ? formatCurrency(costNum) : '-'}
                             </div>
                           )}
                         </td>
@@ -1939,11 +1939,11 @@ const Inventory = () => {
               </span>
               {[
                 { key: 'ALL', label: 'All Movements', color: 'var(--text-main)', bg: 'var(--surface-hover)' },
-                { key: 'DAMAGE', label: '💥 In-Store Defect / Shelf Damage', color: '#ef4444', bg: 'rgba(239, 68, 68, 0.12)' },
-                { key: 'LOSS', label: '⚠️ Lost / Stolen Shrinkage', color: '#f59e0b', bg: 'rgba(245, 158, 11, 0.12)' },
-                { key: 'FOUND', label: '📦 Found Extra Stock', color: '#10b981', bg: 'rgba(16, 185, 129, 0.12)' },
-                { key: 'STOCK_IN', label: '📥 Stock In', color: '#3b82f6', bg: 'rgba(59, 130, 246, 0.12)' },
-                { key: 'SALE', label: '🛒 POS Sales', color: '#8b5cf6', bg: 'rgba(139, 92, 246, 0.12)' },
+                { key: 'DAMAGE', label: 'In-Store Defect / Shelf Damage', color: '#ef4444', bg: 'rgba(239, 68, 68, 0.12)' },
+                { key: 'LOSS', label: 'Lost / Stolen Shrinkage', color: '#f59e0b', bg: 'rgba(245, 158, 11, 0.12)' },
+                { key: 'FOUND', label: 'Found Extra Stock', color: '#10b981', bg: 'rgba(16, 185, 129, 0.12)' },
+                { key: 'STOCK_IN', label: 'Stock In', color: '#3b82f6', bg: 'rgba(59, 130, 246, 0.12)' },
+                { key: 'SALE', label: 'POS Sales', color: '#8b5cf6', bg: 'rgba(139, 92, 246, 0.12)' },
               ].map(chip => (
                 <button
                   key={chip.key}
@@ -1992,9 +1992,9 @@ const Inventory = () => {
                   <option value="STOCK_IN">Stock In (Inward Deliveries)</option>
                   <option value="SALE">POS Sales (Stock Out)</option>
                   <option value="VOID">Sale Voids (+Restore)</option>
-                  <option value="DAMAGE">💥 In-Store Defect / Shelf Damage (-Out)</option>
-                  <option value="LOSS">⚠️ Lost / Stolen Shrinkage (-Out)</option>
-                  <option value="FOUND">📦 Found Extra Stock (+In)</option>
+                  <option value="DAMAGE">In-Store Defect / Shelf Damage (-Out)</option>
+                  <option value="LOSS">Lost / Stolen Shrinkage (-Out)</option>
+                  <option value="FOUND">Found Extra Stock (+In)</option>
                   <option value="ADJUSTMENT">Stock Adjustments (Audit Count)</option>
                 </select>
               </div>
@@ -2041,16 +2041,16 @@ const Inventory = () => {
               {loadingMovements ? (
                 <Spinner text="Loading stock movements..." />
               ) : (
-                <table style={{ width: '100%' }}>
+                <table style={{ width: '100%', minWidth: '860px', tableLayout: 'fixed' }}>
                   <thead>
                     <tr>
-                      <th style={{ minWidth: '135px', padding: '10px 12px' }}>Date & Time</th>
-                      <th style={{ minWidth: '95px' }}>Reference #</th>
-                      <th style={{ minWidth: '200px' }}>Product & Brand</th>
-                      <th style={{ minWidth: '85px', textAlign: 'center' }}>Movement Type</th>
-                      <th style={{ minWidth: '120px', textAlign: 'center' }}>Stock Change</th>
-                      <th style={{ minWidth: '165px' }}>Remarks / Reason</th>
-                      <th style={{ minWidth: '75px', textAlign: 'center', paddingRight: '12px', whiteSpace: 'nowrap' }}>Action</th>
+                      <th style={{ width: '15%', padding: '10px 10px' }}>Date & Time</th>
+                      <th style={{ width: '11%' }}>Reference #</th>
+                      <th style={{ width: '25%' }}>Product & Brand</th>
+                      <th style={{ width: '11%', textAlign: 'center' }}>Movement Type</th>
+                      <th style={{ width: '13%', textAlign: 'center' }}>Stock Change</th>
+                      <th style={{ width: '13%' }}>Remarks / Reason</th>
+                      <th style={{ width: '12%', textAlign: 'center', paddingRight: '10px', whiteSpace: 'nowrap' }}>Action</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -2088,7 +2088,7 @@ const Inventory = () => {
                             {/* 2. Clean Reference # */}
                             <td>
                               <span
-                                style={{ fontFamily: 'monospace', fontWeight: 700, color: 'var(--primary)', fontSize: '0.84rem' }}
+                                style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'monospace', fontWeight: 700, color: 'var(--primary)', fontSize: '0.84rem' }}
                                 title={rawRef}
                               >
                                 {cleanRef}
@@ -2098,11 +2098,11 @@ const Inventory = () => {
                             {/* 3. Product & Brand (with Part Number • Short Brand • Short Cat) */}
                             <td>
                               <div style={{ fontWeight: 600, fontSize: '0.86rem', color: 'var(--text-main)' }}>
-                                {m.product_name || '—'}
+                                {m.product_name || '-'}
                               </div>
                               <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                                 <span style={{ fontFamily: 'monospace', fontWeight: 600, color: 'var(--text-muted)' }}>
-                                  {m.part_number || '—'}
+                                  {m.part_number || '-'}
                                 </span>
                                 <span>•</span>
                                 <span style={{ fontWeight: 600, color: 'var(--text-main)' }}>
@@ -2145,7 +2145,7 @@ const Inventory = () => {
                             {/* 5. Stock Change (Combines Change + Balance + Unit Cost) */}
                             <td style={{ textAlign: 'center' }}>
                               <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.88rem' }}>
-                                <strong style={{ color: isPositive ? '#10b981' : isZero ? 'var(--text-muted)' : '#ef4444' }}>
+                                <strong style={{ color: isPositive ? 'var(--text-success)' : isZero ? 'var(--text-muted)' : 'var(--danger)' }}>
                                   {isPositive ? `+${qtyAbs}` : isZero ? '0' : `-${qtyAbs}`}
                                 </strong>
                                 <span style={{ color: 'var(--text-muted)', fontSize: '0.78rem', fontFamily: 'monospace' }}>
@@ -2160,15 +2160,15 @@ const Inventory = () => {
                             </td>
 
                             {/* 6. Remarks / Reason (Cleaned) */}
-                            <td style={{ fontSize: '0.80rem', color: 'var(--text-main)', maxWidth: '240px' }}>
+                            <td style={{ fontSize: '0.80rem', color: 'var(--text-main)' }}>
                               <div
                                 title={rawRemarks}
                                 style={{
                                   overflow: 'hidden',
                                   textOverflow: 'ellipsis',
                                   whiteSpace: 'nowrap',
-                                  maxWidth: '240px',
-                                  color: cleanedRemarks === '—' ? 'var(--text-muted)' : 'var(--text-main)'
+                                  maxWidth: '100%',
+                                  color: cleanedRemarks === '-' ? 'var(--text-muted)' : 'var(--text-main)'
                                 }}
                               >
                                 {cleanedRemarks}
@@ -2176,16 +2176,16 @@ const Inventory = () => {
                             </td>
 
                             {/* 7. Action */}
-                            <td style={{ textAlign: 'center', paddingRight: '14px', whiteSpace: 'nowrap' }}>
-                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                            <td style={{ textAlign: 'center', paddingRight: '10px', whiteSpace: 'nowrap' }}>
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                                 <button
                                   type="button"
                                   onClick={() => setLedgerTarget({ id: m.product_id, name: m.product_name, part_number: m.part_number })}
                                   className="btn-secondary"
-                                  style={{ padding: '3px 8px', fontSize: '0.72rem', display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer', whiteSpace: 'nowrap' }}
+                                  style={{ padding: '3px 6px', fontSize: '0.70rem', display: 'inline-flex', alignItems: 'center', gap: '3px', cursor: 'pointer', whiteSpace: 'nowrap' }}
                                   title="View complete stock card history for this item"
                                 >
-                                  <History size={12} /> Card
+                                  <History size={11} /> Card
                                 </button>
                                 {isAdmin && (
                                   <button
@@ -2201,10 +2201,10 @@ const Inventory = () => {
                                       });
                                     }}
                                     className="btn-secondary"
-                                    style={{ padding: '3px 8px', fontSize: '0.72rem', display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer', whiteSpace: 'nowrap', color: '#f59e0b', borderColor: 'rgba(245, 158, 11, 0.4)' }}
+                                    style={{ padding: '3px 6px', fontSize: '0.70rem', display: 'inline-flex', alignItems: 'center', gap: '3px', cursor: 'pointer', whiteSpace: 'nowrap', color: '#f59e0b', borderColor: 'rgba(245, 158, 11, 0.4)' }}
                                     title={m.serial_number ? `Adjust serial lot ${m.serial_number}` : 'Adjust product stock'}
                                   >
-                                    <AlertTriangle size={12} /> Adjust
+                                    <AlertTriangle size={11} /> Adjust
                                   </button>
                                 )}
                               </div>

@@ -583,9 +583,11 @@ const AuditLog = ({ asTab = false }) => {
                                                             {log.old_value}
                                                         </div>
                                                     )}
-                                                    <div style={{ color: '#10b981', fontWeight: 800, fontFamily: 'monospace', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                                    <div style={{ color: log.new_value ? '#10b981' : 'var(--text-main)', fontWeight: log.new_value ? 800 : 600, fontFamily: log.new_value ? 'monospace' : 'inherit', display: 'flex', alignItems: 'center', gap: '4px' }}>
                                                         {log.old_value && <ArrowRight size={11} color="var(--text-muted)" />}
-                                                        <span>{log.new_value || 'Executed'}</span>
+                                                        <span>
+                                                            {log.new_value || (log.reason ? (log.reason.length > 72 ? `${log.reason.slice(0, 72)}...` : log.reason) : log.action_type || 'Recorded')}
+                                                        </span>
                                                     </div>
                                                 </div>
                                             </td>
@@ -640,10 +642,10 @@ const AuditLog = ({ asTab = false }) => {
                 )}
 
                 {/* Pagination Controls */}
-                {totalPages > 1 && (
-                    <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }} className="no-print">
+                {totalLogs > 0 && (
+                    <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }} className="no-print">
                         <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                            Page {page} of {totalPages}
+                            Showing {((page - 1) * pageSize) + 1}–{Math.min(page * pageSize, totalLogs)} of {totalLogs} • Page {page} of {totalPages}
                         </span>
                         <div style={{ display: 'flex', gap: '6px' }}>
                             <button
@@ -651,7 +653,7 @@ const AuditLog = ({ asTab = false }) => {
                                 disabled={page <= 1}
                                 onClick={() => setPage(p => Math.max(1, p - 1))}
                                 className="btn-secondary"
-                                style={{ padding: '4px 10px', fontSize: '0.76rem' }}
+                                style={{ padding: '4px 10px', fontSize: '0.76rem', opacity: page <= 1 ? 0.5 : 1, cursor: page <= 1 ? 'not-allowed' : 'pointer' }}
                             >
                                 Previous
                             </button>
@@ -660,7 +662,7 @@ const AuditLog = ({ asTab = false }) => {
                                 disabled={page >= totalPages}
                                 onClick={() => setPage(p => Math.min(totalPages, p + 1))}
                                 className="btn-secondary"
-                                style={{ padding: '4px 10px', fontSize: '0.76rem' }}
+                                style={{ padding: '4px 10px', fontSize: '0.76rem', opacity: page >= totalPages ? 0.5 : 1, cursor: page >= totalPages ? 'not-allowed' : 'pointer' }}
                             >
                                 Next
                             </button>

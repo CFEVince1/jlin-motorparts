@@ -84,14 +84,13 @@ export const CheckoutModal = ({
     }
   }, [isOpen, loading]);
 
-  if (!isOpen) return null;
-
   const isCash = (paymentMethod || '').toUpperCase() === 'CASH';
   const isGcash = (paymentMethod || '').toUpperCase() === 'GCASH';
   const isSplit = (paymentMethod || '').toUpperCase() === 'SPLIT';
 
-  const tenderedNumeric = isCash ? (Number(cashTendered) || 0) : totalAmount;
-  const paymentDetails = calculatePaymentDetails(totalAmount, tenderedNumeric, paymentMethod);
+  const safeTotal = Number(totalAmount) || 0;
+  const tenderedNumeric = isCash ? (Number(cashTendered) || 0) : safeTotal;
+  const paymentDetails = calculatePaymentDetails(safeTotal, tenderedNumeric, paymentMethod);
 
   // Split calculations
   const numSplitCash = Math.max(0, parseFloat(splitCash) || 0);
@@ -156,6 +155,8 @@ export const CheckoutModal = ({
       }
     }
   }, [totalAmount, isSplit, isOpen]);
+
+  if (!isOpen) return null;
 
   // Validation rules
   const cleanGcashDigits = gcashRef.replace(/\D/g, '');
@@ -226,6 +227,9 @@ export const CheckoutModal = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Checkout payment dialog"
       className="receipt-overlay no-print"
       onClick={(e) => {
         if (e.target === e.currentTarget && !loading) {

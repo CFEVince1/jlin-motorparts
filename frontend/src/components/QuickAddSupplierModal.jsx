@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X, Building2, Phone, Mail, MapPin, CheckCircle, ExternalLink } from 'lucide-react';
 import api from '../services/api';
 import toast from 'react-hot-toast';
+import { useEscapeKey } from '../utils/useEscapeKey';
 
 /**
  * QuickAddSupplierModal Component
@@ -17,6 +18,8 @@ export const QuickAddSupplierModal = ({ isOpen, onClose, onSupplierCreated, onSu
   const [email, setEmail] = useState('');
   const [address, setAddress] = useState('');
   const [loading, setLoading] = useState(false);
+
+  useEscapeKey(Boolean(isOpen && !asPanel), onClose, loading);
 
   if (!isOpen) return null;
 
@@ -94,7 +97,7 @@ export const QuickAddSupplierModal = ({ isOpen, onClose, onSupplierCreated, onSu
         maxWidth: asPanel ? '100%' : '520px',
         maxHeight: asPanel ? 'none' : '90vh',
         border: '1.5px solid var(--primary)',
-        boxShadow: asPanel ? '0 8px 30px rgba(16, 185, 129, 0.12)' : '0 20px 25px -5px rgba(0, 0, 0, 0.5)',
+        boxShadow: asPanel ? 'var(--glass-shadow)' : '0 20px 25px -5px rgba(0, 0, 0, 0.5)',
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',
@@ -132,10 +135,11 @@ export const QuickAddSupplierModal = ({ isOpen, onClose, onSupplierCreated, onSu
         </div>
         <button
           type="button"
+          aria-label="Close register supplier dialog"
           onClick={onClose}
-          style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
+          style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '6px' }}
         >
-          <X size={20} />
+          <X size={20} aria-hidden="true" />
         </button>
       </div>
 
@@ -262,7 +266,12 @@ export const QuickAddSupplierModal = ({ isOpen, onClose, onSupplierCreated, onSu
   }
 
   return (
-    <div style={{
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Register Facebook Supplier"
+      className="no-print"
+      style={{
       position: 'fixed',
       top: 0,
       left: 0,

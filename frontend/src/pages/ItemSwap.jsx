@@ -882,7 +882,7 @@ export const ItemSwap = () => {
                                                             {it.brand && <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'block' }}>{it.brand}</span>}
                                                         </td>
                                                         <td style={{ padding: '10px 12px', fontFamily: 'monospace', color: 'var(--text-muted)' }}>
-                                                            {it.part_number || '—'}
+                                                            {it.part_number || '-'}
                                                         </td>
                                                         <td style={{ padding: '10px 12px', textAlign: 'center', fontFamily: 'monospace' }}>
                                                             {sold}
@@ -1136,7 +1136,7 @@ export const ItemSwap = () => {
                                                                 {prod.name || prod.product_name || 'Part'}
                                                             </td>
                                                             <td style={{ padding: '8px 12px', color: 'var(--text-muted)' }}>
-                                                                {prod.brand || 'Generic'} • <span style={{ fontFamily: 'monospace' }}>{prod.part_number || '—'}</span>
+                                                                {prod.brand || 'Generic'} • <span style={{ fontFamily: 'monospace' }}>{prod.part_number || '-'}</span>
                                                             </td>
                                                             <td style={{ padding: '8px 12px', textAlign: 'center', fontFamily: 'monospace', fontWeight: 700, color: inStock ? 'var(--primary)' : 'var(--danger)' }}>
                                                                 {prod.stock} {inStock ? '' : '(OUT)'}

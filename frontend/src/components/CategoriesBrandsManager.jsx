@@ -400,9 +400,10 @@ const CategoriesBrandsManager = ({ onCatalogUpdated }) => {
             className="btn-secondary"
             onClick={fetchData}
             style={{ height: '36px', width: '36px', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+            aria-label="Refresh categories and brands"
             title="Refresh"
           >
-            <RefreshCw size={14} />
+            <RefreshCw size={14} aria-hidden="true" />
           </button>
         </div>
       </div>

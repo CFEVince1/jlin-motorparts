@@ -10,13 +10,13 @@ const adminOnly = roleMiddleware(['admin']);
 router.get('/', authenticateToken, supplierController.getSuppliers);
 
 // SECTION 6: SUPPLIER PAYMENT PROOFS & MESSENGER QUOTES (MIDDLE BRANCH)
-router.get('/proofs', authenticateToken, supplierController.getProofs);
+router.get('/proofs', authenticateToken, adminOnly, supplierController.getProofs);
 router.post('/proofs', authenticateToken, adminOnly, supplierController.createProof);
 router.delete('/proofs/:id', authenticateToken, adminOnly, supplierController.deleteProof);
 
 // SECTION 6: SUPPLIER LEDGER (FINANCIAL STATEMENTS & BALANCES)
-router.get('/ledger/summary', authenticateToken, supplierController.getGlobalLedgerSummary);
-router.get('/:id/ledger', authenticateToken, supplierController.getSupplierLedger);
+router.get('/ledger/summary', authenticateToken, adminOnly, supplierController.getGlobalLedgerSummary);
+router.get('/:id/ledger', authenticateToken, adminOnly, supplierController.getSupplierLedger);
 router.post('/:id/payments', authenticateToken, adminOnly, supplierController.recordSupplierPayment);
 
 // GET /api/suppliers/:id - View single supplier

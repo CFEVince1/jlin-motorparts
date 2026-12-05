@@ -124,26 +124,31 @@ export default function ForgotPassword() {
   };
 
   return (
-    <div style={{
+    <main style={{
       display: 'flex',
       minHeight: '100vh',
-      width: '100vw',
+      width: '100%',
       alignItems: 'center',
       justifyContent: 'center',
       position: 'relative',
       overflow: 'hidden',
-      backgroundColor: '#0a0d0a'
+      backgroundColor: 'var(--bg-dark)'
     }}>
-      {/* Background Graphic */}
-      <div style={{
-        position: 'absolute',
-        inset: 0,
-        backgroundImage: 'url(/custom_login_bg.png)',
-        backgroundPosition: 'center center',
-        backgroundRepeat: 'no-repeat',
-        backgroundSize: 'cover',
-        zIndex: 0
-      }}></div>
+      <img
+        src="/custom_login_bg.png"
+        alt=""
+        width={1024}
+        height={571}
+        fetchPriority="high"
+        style={{
+          position: 'absolute',
+          inset: 0,
+          width: '100%',
+          height: '100%',
+          objectFit: 'cover',
+          zIndex: 0
+        }}
+      />
 
       <div style={{
         position: 'absolute',
@@ -151,7 +156,7 @@ export default function ForgotPassword() {
         background: 'radial-gradient(ellipse at center, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0.8) 100%)',
         pointerEvents: 'none',
         zIndex: 1
-      }}></div>
+      }} />
 
       <div style={{
         zIndex: 2,
@@ -161,52 +166,59 @@ export default function ForgotPassword() {
         textAlign: 'center'
       }}>
         <div className="glass-panel" style={{
-          padding: '36px 32px',
-          backgroundColor: 'rgba(18, 20, 18, 0.92)',
-          backdropFilter: 'blur(16px)',
-          border: '1px solid rgba(16, 185, 129, 0.35)',
+          padding: '32px 28px',
+          backgroundColor: 'var(--surface)',
+          border: '1px solid var(--border)',
           borderRadius: '12px',
-          boxShadow: '0 20px 40px rgba(0, 0, 0, 0.65), 0 0 30px rgba(16, 185, 129, 0.15)'
+          boxShadow: '0 16px 36px rgba(0, 0, 0, 0.38)'
         }}>
           <img
             src="/jlin-logo.png"
-            alt="JLIN Logo"
+            alt="JLIN Motorparts Logo"
+            width={80}
+            height={80}
             style={{
               width: '80px',
               height: '80px',
               objectFit: 'contain',
               borderRadius: '50%',
-              border: '3px solid rgba(16, 185, 129, 0.5)',
-              boxShadow: '0 8px 24px rgba(0, 0, 0, 0.6), 0 0 20px rgba(16, 185, 129, 0.25)',
+              border: '2px solid var(--primary)',
               backgroundColor: '#000000',
-              margin: '0 auto 16px auto',
+              margin: '0 auto 14px auto',
               display: 'block'
             }}
           />
 
           {step === 1 ? (
-            <form onSubmit={sendCode} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <div>
-                <h2 style={{ marginBottom: '6px', color: 'var(--primary)', fontSize: '1.4rem', fontWeight: 700 }}>
+            <form onSubmit={sendCode} style={{ display: 'flex', flexDirection: 'column', gap: '16px', textAlign: 'left' }}>
+              <div style={{ textAlign: 'center' }}>
+                <h1 className="login-title" style={{ color: 'var(--primary)', fontWeight: 700 }}>
                   Forgot Password
-                </h2>
+                </h1>
                 <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', margin: 0 }}>
                   Enter your admin username to receive a 6-digit recovery code.
                 </p>
               </div>
 
-              <input
-                placeholder="Admin username"
-                className="input-premium"
-                style={{ width: '100%' }}
-                value={username}
-                onChange={(e) => {
-                  setUsername(e.target.value);
-                  if (error) setError('');
-                }}
-                required
-                disabled={busy}
-              />
+              <div>
+                <label htmlFor="forgot-username" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-main)', marginBottom: '6px' }}>
+                  Admin Username
+                </label>
+                <input
+                  id="forgot-username"
+                  autoComplete="username"
+                  placeholder="Enter admin username"
+                  className="input-premium"
+                  style={{ width: '100%' }}
+                  value={username}
+                  onChange={(e) => {
+                    setUsername(e.target.value);
+                    if (error) setError('');
+                  }}
+                  required
+                  disabled={busy}
+                />
+              </div>
 
               {error && (
                 <div role="alert" style={{
@@ -491,6 +503,6 @@ export default function ForgotPassword() {
           )}
         </div>
       </div>
-    </div>
+    </main>
   );
 }

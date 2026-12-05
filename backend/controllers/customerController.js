@@ -1,6 +1,6 @@
 const db = require('../config/db');
 const { applyMovement } = require('../services/inventoryService');
-const bcrypt = require('bcryptjs');
+const { verifyAdminCredential } = require('./approvalController');
 
 // 1. GET ALL REGISTERED CUSTOMERS
 exports.getCustomers = async (req, res, next) => {
@@ -205,8 +205,8 @@ exports.getCustomerPurchaseHistory = async (req, res, next) => {
             const [items] = await db.query(`
                 SELECT si.id as sale_item_id, si.sale_id, si.product_id, si.part_number, si.product_name,
                        si.brand, si.size, si.quantity as sold_quantity, si.price, si.cost_price, si.subtotal,
-                       COALESCE(si.returned_quantity, 0) as returned_quantity,
-                       GREATEST(0, si.quantity - COALESCE(si.returned_quantity, 0)) as remaining_returnable_qty,
+                       (COALESCE(si.qty_returned, 0) + COALESCE(si.qty_swapped, 0)) as returned_quantity,
+                       GREATEST(0, si.quantity - COALESCE(si.qty_returned, 0) - COALESCE(si.qty_swapped, 0)) as remaining_returnable_qty,
                        p.stock as current_sellable_stock, p.damaged_stock as current_damaged_stock
                 FROM sale_items si
                 LEFT JOIN products p ON si.product_id = p.id
@@ -289,8 +289,8 @@ exports.lookupReceipt = async (req, res, next) => {
         const [items] = await db.query(`
             SELECT si.id as sale_item_id, si.sale_id, si.product_id, si.part_number, si.product_name,
                    si.brand, si.size, si.quantity as sold_quantity, si.price, si.cost_price, si.subtotal,
-                   COALESCE(si.returned_quantity, 0) as returned_quantity,
-                   GREATEST(0, si.quantity - COALESCE(si.returned_quantity, 0)) as remaining_returnable_qty,
+                   (COALESCE(si.qty_returned, 0) + COALESCE(si.qty_swapped, 0)) as returned_quantity,
+                   GREATEST(0, si.quantity - COALESCE(si.qty_returned, 0) - COALESCE(si.qty_swapped, 0)) as remaining_returnable_qty,
                    p.stock as current_sellable_stock, p.damaged_stock as current_damaged_stock
             FROM sale_items si
             LEFT JOIN products p ON si.product_id = p.id
@@ -363,7 +363,7 @@ exports.processWarrantyReturn = async (req, res, next) => {
 
         // CAP CHECK: Remaining Returnable Quantity = Qty Sold − Qty Already Returned
         const soldQty = Number(item.quantity || 0);
-        const returnedQty = Number(item.returned_quantity || 0);
+        const returnedQty = Number(item.qty_returned || 0) + Number(item.qty_swapped || 0);
         const remainingReturnable = Math.max(0, soldQty - returnedQty);
 
         if (remainingReturnable <= 0) {
@@ -398,21 +398,9 @@ exports.processWarrantyReturn = async (req, res, next) => {
 
         // Check if Admin PIN override was provided by cashier
         if (!isAdminAuthorized && admin_pin) {
-            const [admins] = await connection.query("SELECT id, pin, password, password_hash FROM users WHERE LOWER(role) = 'admin'");
-            for (const admin of admins) {
-                if (admin.pin && String(admin.pin).trim() === String(admin_pin).trim()) {
-                    isAdminAuthorized = true;
-                    break;
-                }
-                const hash = admin.password_hash || admin.password;
-                if (hash) {
-                    try {
-                        if (await bcrypt.compare(String(admin_pin).trim(), hash)) {
-                            isAdminAuthorized = true;
-                            break;
-                        }
-                    } catch (e) {}
-                }
+            const verifiedAdmin = await verifyAdminCredential(admin_pin, connection);
+            if (verifiedAdmin) {
+                isAdminAuthorized = true;
             }
         }
 
@@ -474,7 +462,7 @@ exports.processWarrantyReturn = async (req, res, next) => {
         const returnSlipCode = `WAR-${sale.order_number || sale.id}-${String((retCount[0]?.count || 0) + 1).padStart(2, '0')}`;
 
         // Update returned quantity on sale_items
-        await connection.query('UPDATE sale_items SET returned_quantity = returned_quantity + ? WHERE id = ?', [returnQty, sale_item_id]);
+        await connection.query('UPDATE sale_items SET qty_returned = COALESCE(qty_returned, 0) + ? WHERE id = ?', [returnQty, sale_item_id]);
 
         let salesReversal = 0;
         let refundMethodRecorded = 'None';
@@ -532,7 +520,7 @@ exports.processWarrantyReturn = async (req, res, next) => {
                 UPDATE sales
                 SET refund_amount = COALESCE(refund_amount, 0) + ?,
                     refunded_at = NOW(),
-                    status = CASE WHEN (SELECT SUM(quantity - returned_quantity) FROM sale_items WHERE sale_id = ?) <= 0 THEN 'REFUNDED' ELSE 'PARTIALLY_REFUNDED' END
+                    status = CASE WHEN (SELECT SUM(quantity - COALESCE(qty_returned, 0) - COALESCE(qty_swapped, 0)) FROM sale_items WHERE sale_id = ?) <= 0 THEN 'REFUNDED' ELSE 'PARTIALLY_REFUNDED' END
                 WHERE id = ?
             `, [retailRefund, sale_id, sale_id]);
 

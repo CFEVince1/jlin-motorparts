@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Printer, X, FileText, AlertOctagon, ArrowDownRight, ArrowUpRight } from 'lucide-react';
 import { formatAuditDate } from '../utils/formatters';
+import { useEscapeKey } from '../utils/useEscapeKey';
 
 export default function PrintAdjustmentsReportModal({
   isOpen,
@@ -11,6 +12,7 @@ export default function PrintAdjustmentsReportModal({
   filters = {},
   user = {}
 }) {
+  useEscapeKey(isOpen, onClose);
   useEffect(() => {
     if (isOpen) {
       document.body.classList.add('report-print-mode');
@@ -97,6 +99,9 @@ export default function PrintAdjustmentsReportModal({
 
       {/* Screen Modal Preview (Hidden when printing) */}
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Print Discrepancy and Adjustment Audit Report"
         className="no-print"
         style={{
           position: 'fixed',
@@ -166,6 +171,8 @@ export default function PrintAdjustmentsReportModal({
             </div>
 
             <button
+              type="button"
+              aria-label="Close print adjustments report"
               onClick={onClose}
               style={{
                 background: 'none',
@@ -178,7 +185,7 @@ export default function PrintAdjustmentsReportModal({
               }}
               title="Close"
             >
-              <X size={20} />
+              <X size={20} aria-hidden="true" />
             </button>
           </div>
 

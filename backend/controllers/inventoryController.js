@@ -312,6 +312,9 @@ exports.receiveStock = async (req, res, next) => {
             if (acceptedQty + rejectedQty !== deliveredQty) {
                 throw new AppValidationError(`Quantity mismatch for "${prod.name}": Accepted (${acceptedQty}) + Rejected (${rejectedQty}) must equal Delivered (${deliveredQty}).`);
             }
+            if (acceptedQty <= 0 && rejectedQty <= 0) {
+                continue;
+            }
             if (isNaN(costPrice) || costPrice < 0) {
                 throw new AppValidationError(`Invalid unit cost for "${prod.name}". Cost cannot be negative.`);
             }
@@ -405,6 +408,10 @@ exports.receiveStock = async (req, res, next) => {
                 lotIncrement,
                 newSellingPrice: item.new_selling_price ?? item.newSellingPrice
             });
+        }
+
+        if (totalAcceptedQty <= 0 || validatedItems.every(it => it.acceptedQty <= 0)) {
+            throw new AppValidationError('At least one line item must have an accepted good quantity greater than 0.');
         }
 
         // 5. Payment Source: 100% Paid by Owner Funds (Zero connection to Cashier's Shift Cash Drawer)
@@ -846,15 +853,15 @@ exports.recordAdjustment = async (req, res, next) => {
                 }
             }
 
-            if (!targetSerialRow && (resolvedType !== 'FOUND' && resolvedType !== 'ADJUSTMENT_ADD')) {
+            if (!targetSerialRow) {
                 await connection.rollback();
                 return res.status(422).json({
-                    message: `Product "${item.name}" is a serialized item. Serial lot selection (serial_id) is required for stock adjustments.`,
+                    message: `Product "${item.name}" is a serialized item. Serial lot selection (serial_id or serial_number) is required for stock adjustments.`,
                     errors: [{ field: 'serial_id', message: 'Target serial lot required' }]
                 });
             }
 
-            if (targetSerialRow && resolvedType !== 'FOUND' && resolvedType !== 'ADJUSTMENT_ADD') {
+            if (resolvedType !== 'FOUND' && resolvedType !== 'ADJUSTMENT_ADD') {
                 const availLotQty = Number(targetSerialRow.quantity || 0);
                 if (availLotQty < qty) {
                     await connection.rollback();
@@ -877,7 +884,7 @@ exports.recordAdjustment = async (req, res, next) => {
 
         // Update serial lot quantity if specified
         if (targetSerialRow) {
-            if (resolvedType === 'FOUND') {
+            if (resolvedType === 'FOUND' || resolvedType === 'ADJUSTMENT_ADD') {
                 await connection.query(
                     "UPDATE product_serials SET quantity = quantity + ?, status = 'available' WHERE id = ?",
                     [qty, targetSerialRow.id]
@@ -1402,8 +1409,11 @@ exports.getReceivingHistory = async (req, res, next) => {
             }
 
             for (const rec of records) {
-                rec.items = itemsByRecordId[rec.id] || [];
-                rec.items_summary = rec.items.map(it => `${it.product_name} (x${it.quantity})`).join(', ');
+                const allItems = itemsByRecordId[rec.id] || [];
+                const acceptedItems = allItems.filter(it => Number(it.quantity || 0) > 0);
+                rec.items = acceptedItems;
+                rec.rejected_items = allItems.filter(it => Number(it.rejected_quantity || 0) > 0);
+                rec.items_summary = acceptedItems.map(it => `${it.product_name} (x${it.quantity})`).join(', ');
             }
         }
 

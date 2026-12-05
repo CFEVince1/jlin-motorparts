@@ -130,25 +130,19 @@ const Sidebar = ({
         if (onCloseMobile) {
             onCloseMobile();
         }
-        // When clicking the currently active page in the sidebar:
         if (location.pathname === targetPath) {
             e.preventDefault();
-            // If currently on a sub-tab, filter, or query string (e.g. ?tab=categories_brands),
-            // navigate back to the clean first tab without retaining clicked sub-tabs
-            if (location.search || window.location.search) {
+            if (location.search) {
                 navigate(targetPath, { replace: true });
-                window.location.href = targetPath;
-            } else {
-                // Already on the first tab: reload to refresh data
-                window.location.reload();
             }
+            notifyInventoryChange('sidebar_refresh');
         } else {
             notifyInventoryChange('sidebar_nav');
         }
     };
 
-    return (
-        <div className={`sidebar ${isCollapsed ? 'collapsed' : 'expanded'}`}>
+            return (
+        <div id="main-sidebar" className={`sidebar ${isCollapsed ? 'collapsed' : 'expanded'}`}>
             {/* Header: Logo, Branding & Collapse/Close Controls */}
             <div className="sidebar-header">
                 {/* Mobile Close Button */}
@@ -160,7 +154,7 @@ const Sidebar = ({
                         aria-label="Close Navigation"
                         title="Close Menu"
                     >
-                        <X size={20} />
+                        <X size={20} aria-hidden="true" />
                     </button>
                 )}
 
@@ -170,10 +164,11 @@ const Sidebar = ({
                         type="button"
                         className="desktop-collapse-btn"
                         onClick={onToggleCollapse}
+                        aria-expanded={!isCollapsed}
                         title={isCollapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
                         aria-label={isCollapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
                     >
-                        {isCollapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
+                        {isCollapsed ? <ChevronRight size={16} aria-hidden="true" /> : <ChevronLeft size={16} aria-hidden="true" />}
                     </button>
                 )}
 
@@ -182,19 +177,26 @@ const Sidebar = ({
                     <img
                         src="/jlin-logo.png"
                         alt="JLIN Logo"
+                        width={36}
+                        height={36}
                         className="sidebar-logo"
                     />
                     {!isCollapsed && (
                         <div className="sidebar-brand-text">
                             <div className="sidebar-title">JLIN MOTO PARTS</div>
-                            <div className="sidebar-subtitle">Inventory & Sales</div>
+                            <div className="sidebar-subtitle">Inventory &amp; Sales</div>
                         </div>
                     )}
                 </div>
             </div>
 
             {/* Navigation Links */}
-            <nav className="sidebar-nav">
+            <nav className="sidebar-nav" aria-label="Primary navigation">
+                {!isCollapsed && (
+                    <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '4px 12px 6px' }}>
+                        Operations
+                    </div>
+                )}
                 {primaryLinks
                     .filter(link => hasRoleAccess(link.roles, user?.role))
                     .map(link => (
@@ -204,15 +206,26 @@ const Sidebar = ({
                             end
                             onClick={(e) => handleLinkClick(e, link.path)}
                             className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+                            aria-label={link.name}
                             title={isCollapsed ? link.name : undefined}
                         >
-                            <span className="link-icon">{link.icon}</span>
+                            <span className="link-icon" aria-hidden="true">{link.icon}</span>
                             {!isCollapsed && <span className="link-text">{link.name}</span>}
                             {!isCollapsed && link.path === '/pos' && hasActiveShift && (
-                                <span style={{ marginLeft: 'auto', width: '7px', height: '7px', borderRadius: '50%', background: '#10b981', boxShadow: '0 0 6px #10b981', display: 'inline-block' }} title="Cash drawer active"></span>
+                                <span style={{ marginLeft: 'auto', width: '7px', height: '7px', borderRadius: '50%', background: '#10b981', display: 'inline-block' }} title="Cash drawer active"></span>
                             )}
                         </NavLink>
                     ))}
+
+                {secondaryLinks.some(link => hasRoleAccess(link.roles, user?.role)) && (
+                    isCollapsed ? (
+                        <hr style={{ border: 'none', borderTop: '1px solid var(--sidebar-border)', margin: '8px 10px' }} />
+                    ) : (
+                        <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '12px 12px 6px' }}>
+                            Management
+                        </div>
+                    )
+                )}
 
                 {secondaryLinks
                     .filter(link => hasRoleAccess(link.roles, user?.role))
@@ -223,22 +236,23 @@ const Sidebar = ({
                             end
                             onClick={(e) => handleLinkClick(e, link.path)}
                             className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+                            aria-label={link.name}
                             title={isCollapsed ? link.name : undefined}
                         >
-                            <span className="link-icon">{link.icon}</span>
+                            <span className="link-icon" aria-hidden="true">{link.icon}</span>
                             {!isCollapsed && <span className="link-text">{link.name}</span>}
                             {!isCollapsed && link.path === '/shifts' && (
                                 pendingShiftCount > 0 ? (
-                                    <span style={{ marginLeft: 'auto', background: '#f59e0b', color: '#000', fontSize: '0.66rem', fontWeight: 800, padding: '1px 6px', borderRadius: '10px' }} title="Awaiting Admin Sign-Off">
+                                    <span style={{ marginLeft: 'auto', background: '#f59e0b', color: '#000', fontSize: '0.75rem', fontWeight: 800, padding: '1px 6px', borderRadius: '10px' }} title="Awaiting Admin Sign-Off">
                                         Sign-Off
                                     </span>
                                 ) : hasActiveShift ? (
-                                    <span style={{ marginLeft: 'auto', width: '7px', height: '7px', borderRadius: '50%', background: '#10b981', boxShadow: '0 0 6px #10b981', display: 'inline-block' }} title="Cash drawer active"></span>
+                                    <span style={{ marginLeft: 'auto', width: '7px', height: '7px', borderRadius: '50%', background: '#10b981', display: 'inline-block' }} title="Cash drawer active"></span>
                                 ) : null
                             )}
                             {!isCollapsed && link.path === '/users' && onlineStaffCount > 0 && (
-                                <span style={{ marginLeft: 'auto', background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', fontSize: '0.68rem', fontWeight: 700, padding: '1px 6px', borderRadius: '10px', display: 'inline-flex', alignItems: 'center', gap: '3px' }} title={`${onlineStaffCount} ${onlineStaffCount === 1 ? 'user' : 'users'} online`}>
-                                    <span style={{ width: '5px', height: '5px', borderRadius: '50%', background: '#10b981', display: 'inline-block' }}></span>
+                                <span style={{ marginLeft: 'auto', background: 'rgba(16, 185, 129, 0.15)', color: 'var(--text-success)', fontSize: '0.75rem', fontWeight: 700, padding: '1px 6px', borderRadius: '10px', display: 'inline-flex', alignItems: 'center', gap: '4px' }} title={`${onlineStaffCount} ${onlineStaffCount === 1 ? 'user' : 'users'} online`}>
+                                    <span style={{ width: '5px', height: '5px', borderRadius: '50%', background: 'var(--text-success)', display: 'inline-block' }}></span>
                                     {onlineStaffCount}
                                 </span>
                             )}
@@ -250,8 +264,9 @@ const Sidebar = ({
             <div className="sidebar-user">
                 <NavLink
                     to="/profile"
-                    onClick={handleLinkClick}
+                    onClick={(e) => handleLinkClick(e, '/profile')}
                     title={isCollapsed ? `${currentUser.username} (${currentUser.role})` : 'View Profile'}
+                    aria-label={`View profile for ${currentUser.username}`}
                     className="sidebar-user-profile"
                 >
                     <div className="sidebar-user-avatar">
@@ -262,7 +277,7 @@ const Sidebar = ({
                         <div className="sidebar-user-info">
                             <div className="sidebar-username" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                                 <span>{currentUser.username || 'admin'}</span>
-                                <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#10b981', boxShadow: '0 0 5px #10b981', display: 'inline-block' }} title="Active & Online"></span>
+                                <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#10b981', display: 'inline-block' }} title="Active and Online"></span>
                             </div>
                             <div className="sidebar-role">{(currentUser.role || '').toLowerCase() === 'admin' ? 'Owner / Admin' : 'Cashier / Staff'}</div>
                         </div>

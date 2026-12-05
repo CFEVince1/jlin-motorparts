@@ -1,6 +1,48 @@
 const db = require('../config/db');
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
+const jwt = require('jsonwebtoken');
 const mailer = require('../utils/mailer');
+
+const isBcryptHash = (val) => typeof val === 'string' && /^\$2[aby]\$/.test(val);
+
+async function verifyAdminCredential(rawCode, dbConn = db) {
+    const inputCode = String(rawCode || '').trim();
+    if (!inputCode) return null;
+
+    const [admins] = await dbConn.query(
+        "SELECT id, username, pin, password, password_hash FROM users WHERE LOWER(role) = 'admin' AND COALESCE(is_active, 1) = 1"
+    );
+
+    for (const admin of admins) {
+        if (isBcryptHash(admin.pin) && await bcrypt.compare(inputCode, admin.pin)) {
+            return admin;
+        }
+        const hashToTest = admin.password || admin.password_hash;
+        if (isBcryptHash(hashToTest) && await bcrypt.compare(inputCode, hashToTest)) {
+            return admin;
+        }
+    }
+    return null;
+}
+
+exports.verifyAdminCredential = verifyAdminCredential;
+
+function issueDiscountApprovalToken({ cashierId, adminId, discountType, discountValue }) {
+    const normalizedType = (discountType === 'percent' || discountType === 'percentage') ? 'percent' : 'fixed';
+    return jwt.sign(
+        {
+            purpose: 'pos_discount',
+            jti: crypto.randomUUID(),
+            cashier_id: Number(cashierId),
+            admin_id: Number(adminId),
+            discount_type: normalizedType,
+            discount_value: Number(discountValue) || 0,
+        },
+        process.env.JWT_SECRET,
+        { expiresIn: '15m' }
+    );
+}
 
 // 1. GET ALL APPROVAL REQUESTS (Filtered by type and status)
 exports.getApprovals = async (req, res, next) => {
@@ -223,7 +265,7 @@ exports.approveRequest = async (req, res, next) => {
                 const [retCount] = await conn.query('SELECT COUNT(*) as count FROM customer_returns WHERE sale_id = ?', [saleId]);
                 const returnSlipCode = `WAR-${request.receipt_number || saleId}-${String((retCount[0]?.count || 0) + 1).padStart(2, '0')}`;
 
-                await conn.query('UPDATE sale_items SET returned_quantity = returned_quantity + ? WHERE id = ?', [returnQty, saleItemId]);
+                await conn.query('UPDATE sale_items SET qty_returned = COALESCE(qty_returned, 0) + ? WHERE id = ?', [returnQty, saleItemId]);
 
                 let salesReversal = 0;
                 let resolutionLabel = '';
@@ -248,7 +290,7 @@ exports.approveRequest = async (req, res, next) => {
                         UPDATE sales
                         SET refund_amount = COALESCE(refund_amount, 0) + ?,
                             refunded_at = NOW(),
-                            status = CASE WHEN (SELECT SUM(quantity - returned_quantity) FROM sale_items WHERE sale_id = ?) <= 0 THEN 'REFUNDED' ELSE 'PARTIALLY_REFUNDED' END
+                            status = CASE WHEN (SELECT SUM(quantity - COALESCE(qty_returned, 0) - COALESCE(qty_swapped, 0)) FROM sale_items WHERE sale_id = ?) <= 0 THEN 'REFUNDED' ELSE 'PARTIALLY_REFUNDED' END
                         WHERE id = ?
                     `, [retailRefund, saleId, saleId]);
 
@@ -390,47 +432,14 @@ exports.rejectRequest = async (req, res, next) => {
 // 6. VERIFY ADMIN PIN / PASSWORD (For instant counter override)
 exports.verifyAdminPin = async (req, res, next) => {
     try {
-        const { pin, password, reason, action_type } = req.body;
+        const { pin, password, reason, action_type, discount_type, discount_value } = req.body;
         const inputCode = String(pin || password || '').trim();
 
         if (!inputCode) {
             return res.status(400).json({ success: false, message: 'Admin PIN or Password is required' });
         }
 
-        // Fetch all admin users
-        const [admins] = await db.query("SELECT id, username, pin, password, password_hash FROM users WHERE LOWER(role) = 'admin'");
-
-        if (admins.length === 0) {
-            return res.status(500).json({ success: false, message: 'No administrator accounts configured' });
-        }
-
-        let verifiedAdmin = null;
-
-        for (const admin of admins) {
-            // Check direct PIN match
-            if (admin.pin && String(admin.pin).trim() === inputCode) {
-                verifiedAdmin = admin;
-                break;
-            }
-
-            // Check bcrypt password hash
-            const hashToTest = admin.password_hash || admin.password;
-            if (hashToTest) {
-                try {
-                    const isMatch = await bcrypt.compare(inputCode, hashToTest);
-                    if (isMatch) {
-                        verifiedAdmin = admin;
-                        break;
-                    }
-                } catch (e) {
-                    // plain password fallback if not hashed
-                    if (hashToTest === inputCode) {
-                        verifiedAdmin = admin;
-                        break;
-                    }
-                }
-            }
-        }
+        const verifiedAdmin = await verifyAdminCredential(inputCode);
 
         if (!verifiedAdmin) {
             return res.status(401).json({
@@ -460,11 +469,21 @@ exports.verifyAdminPin = async (req, res, next) => {
             }
         }
 
+        const discountApprovalToken = (String(action_type || '').toUpperCase() === 'DISCOUNT' || discount_value !== undefined)
+            ? issueDiscountApprovalToken({
+                cashierId: req.user.id,
+                adminId: verifiedAdmin.id,
+                discountType: discount_type || 'fixed',
+                discountValue: parseFloat(discount_value) || 0,
+            })
+            : undefined;
+
         return res.json({
             success: true,
             authorized: true,
             admin_username: verifiedAdmin.username,
             admin_id: verifiedAdmin.id,
+            ...(discountApprovalToken ? { discount_approval_token: discountApprovalToken } : {}),
             message: `Admin override authorized by ${verifiedAdmin.username}`
         });
     } catch (err) {
@@ -528,17 +547,17 @@ exports.requestDiscountOtp = async (req, res, next) => {
         }
 
         // 2. Generate cryptographically strong 6-digit OTP code
-        const otpCode = String(Math.floor(100000 + Math.random() * 900000));
+        const otpCode = String(crypto.randomInt(100000, 1000000));
         const codeHash = await bcrypt.hash(otpCode, 10);
         const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
 
         // 3. Invalidate any prior unused OTPs for this cashier
         await db.query(
-            "UPDATE pos_discount_otps SET used_at = NOW() WHERE used_at IS NULL AND (cashier_id = ? OR cashier_id IS NULL)",
+            "UPDATE pos_discount_otps SET used_at = NOW() WHERE used_at IS NULL AND cashier_id = ?",
             [cashierId]
         );
 
-        // 4. Save to pos_discount_otps table
+        // 4. Save to pos_discount_otps table (hash only; never persist plaintext OTP)
         const [result] = await db.query(`
             INSERT INTO pos_discount_otps (
                 otp_code, code_hash, cashier_id, cashier_name, admin_email,
@@ -546,7 +565,7 @@ exports.requestDiscountOtp = async (req, res, next) => {
                 expires_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `, [
-            otpCode,
+            'HASHED',
             codeHash,
             cashierId,
             cashierName,
@@ -571,7 +590,7 @@ exports.requestDiscountOtp = async (req, res, next) => {
                 cartRetail: parseFloat(cart_retail) || 0,
                 cartCost: parseFloat(cart_cost) || 0
             });
-            console.log(`[POS Discount OTP] Dispatched OTP code ${otpCode} to ${adminEmail} for cashier ${cashierName}`);
+            console.log(`[POS Discount OTP] Dispatched OTP email for cashier ${cashierName}`);
         } catch (emailErr) {
             console.error('[POS Discount OTP] Failed to send email:', emailErr);
         }
@@ -586,7 +605,6 @@ exports.requestDiscountOtp = async (req, res, next) => {
             success: true,
             message: `OTP has been sent to Admin Gmail (${masked})!`,
             adminEmail: masked,
-            fullAdminEmail: adminEmail,
             expiresAt,
             otpId: result.insertId
         });
@@ -607,12 +625,13 @@ exports.verifyDiscountOtp = async (req, res, next) => {
             return res.status(400).json({ success: false, message: 'Please enter a valid 6-digit OTP code' });
         }
 
-        // Fetch latest active OTP
+        const cashierId = req.user?.id || 0;
+        // Fetch latest active OTP scoped to this cashier
         const [rows] = await db.query(`
             SELECT * FROM pos_discount_otps
-            WHERE used_at IS NULL AND expires_at > NOW()
+            WHERE used_at IS NULL AND expires_at > NOW() AND cashier_id = ?
             ORDER BY created_at DESC LIMIT 1
-        `);
+        `, [cashierId]);
 
         if (rows.length === 0) {
             return res.status(400).json({
@@ -630,8 +649,7 @@ exports.verifyDiscountOtp = async (req, res, next) => {
             });
         }
 
-        // Check code match (plain or bcrypt)
-        const isMatch = (otpRecord.otp_code === inputOtp) || (await bcrypt.compare(inputOtp, otpRecord.code_hash));
+        const isMatch = await bcrypt.compare(inputOtp, otpRecord.code_hash);
 
         if (!isMatch) {
             await db.query('UPDATE pos_discount_otps SET attempts = attempts + 1 WHERE id = ?', [otpRecord.id]);
@@ -645,11 +663,19 @@ exports.verifyDiscountOtp = async (req, res, next) => {
         // Mark as used
         await db.query('UPDATE pos_discount_otps SET used_at = NOW() WHERE id = ?', [otpRecord.id]);
 
+        const discountApprovalToken = issueDiscountApprovalToken({
+            cashierId,
+            adminId: 0,
+            discountType: otpRecord.discount_type,
+            discountValue: otpRecord.discount_value,
+        });
+
         return res.json({
             success: true,
             message: 'Admin OTP successfully verified! Discount applied to order.',
             discountType: otpRecord.discount_type,
-            discountValue: otpRecord.discount_value
+            discountValue: otpRecord.discount_value,
+            discount_approval_token: discountApprovalToken,
         });
     } catch (err) {
         console.error('Error verifying discount OTP:', err);

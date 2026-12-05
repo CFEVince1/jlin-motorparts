@@ -12,7 +12,7 @@ import {
   ChevronsDownUp,
   ChevronsUpDown
 } from 'lucide-react';
-import { formatCurrency } from '../utils/formatters';
+import { formatCurrency, safeExternalUrl } from '../utils/formatters';
 import { getStockStatus } from '../utils/productFilter';
 import { getLedgerCategoryCode, getShortBrand, getCategoryBadgeMeta } from '../utils/categoryTaxonomy';
 
@@ -272,11 +272,11 @@ const LowStockReorderPanel = ({ products = [], onRefresh }) => {
               <Truck size={12} /> Restock
             </button>
 
-            {messengerUrl ? (
+            {safeExternalUrl(messengerUrl) ? (
               <a
-                href={messengerUrl}
+                href={safeExternalUrl(messengerUrl)}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="btn-secondary"
                 style={{ padding: '4px 8px', fontSize: '0.74rem', display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#0ea5e9', whiteSpace: 'nowrap', width: '60px', justifyContent: 'center' }}
                 title="Chat with Facebook Supplier on Messenger"
@@ -499,11 +499,11 @@ const LowStockReorderPanel = ({ products = [], onRefresh }) => {
                               <span style={{ fontSize: '0.76rem', color: 'var(--primary)', fontWeight: 700 }}>
                                 Batch Est: {formatCurrency(group.totalEstimatedCost)}
                               </span>
-                              {group.messengerUrl && (
+                              {safeExternalUrl(group.messengerUrl) && (
                                 <a
-                                  href={group.messengerUrl}
+                                  href={safeExternalUrl(group.messengerUrl)}
                                   target="_blank"
-                                  rel="noreferrer"
+                                  rel="noopener noreferrer"
                                   onClick={(e) => e.stopPropagation()}
                                   className="btn-secondary"
                                   style={{ padding: '2px 8px', fontSize: '0.72rem', color: '#0ea5e9', display: 'inline-flex', alignItems: 'center', gap: '4px' }}

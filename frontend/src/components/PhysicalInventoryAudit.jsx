@@ -489,7 +489,7 @@ const PhysicalInventoryAudit = ({ products = [], onAuditCompleted }) => {
                     </td>
 
                     <td style={{ textAlign: 'right', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                      {unitCost > 0 ? formatCurrency(unitCost) : '—'}
+                      {unitCost > 0 ? formatCurrency(unitCost) : '-'}
                     </td>
 
                     <td style={{ textAlign: 'right', fontWeight: 700, fontSize: '0.84rem' }}>

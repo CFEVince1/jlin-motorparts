@@ -202,7 +202,7 @@ export default function RecoveryEmailCard() {
           {status.email ? (
             <div>
               <span style={{ fontWeight: 600 }}>{status.email}</span>
-              {' — '}
+              {' - '}
               <span style={{ color: isVerified ? 'var(--primary)' : '#eab308', fontWeight: 600 }}>
                 {isVerified ? 'Verified (Recovery Active)' : 'Pending Verification'}
               </span>

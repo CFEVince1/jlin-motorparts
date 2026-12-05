@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import api from '../services/api';
 import toast from 'react-hot-toast';
-import { formatCurrency, formatAuditDate } from '../utils/formatters';
+import { formatCurrency, formatAuditDate, safeExternalUrl } from '../utils/formatters';
 import Spinner from './Spinner';
 
 const SupplierLedgerView = ({ suppliers = [], preselectedSupplierId = null }) => {
@@ -401,9 +401,9 @@ const SupplierLedgerView = ({ suppliers = [], preselectedSupplierId = null }) =>
                     GCash: <strong style={{ color: 'var(--primary)', fontFamily: 'monospace' }}>{selectedSupplierObj.gcash_account_number}</strong>
                   </div>
                 )}
-                {selectedSupplierObj.messenger_url && (
+                {safeExternalUrl(selectedSupplierObj.messenger_url) && (
                   <a
-                    href={selectedSupplierObj.messenger_url}
+                    href={safeExternalUrl(selectedSupplierObj.messenger_url)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="btn-secondary"
@@ -599,15 +599,15 @@ const SupplierLedgerView = ({ suppliers = [], preselectedSupplierId = null }) =>
                             {entry.description}
                           </td>
                           <td style={{ padding: '10px 12px', textAlign: 'right', fontWeight: isPO ? 700 : 400 }}>
-                            {isPO ? formatCurrency(entry.debit) : '—'}
+                            {isPO ? formatCurrency(entry.debit) : '-'}
                           </td>
                           <td style={{ padding: '10px 12px', textAlign: 'right', color: isPay ? 'var(--primary)' : 'inherit', fontWeight: isPay ? 700 : 400 }}>
-                            {isPay ? `-${formatCurrency(entry.credit)}` : '—'}
+                            {isPay ? `-${formatCurrency(entry.credit)}` : '-'}
                           </td>
                           <td style={{ padding: '10px 12px', textAlign: 'right', color: isRet ? 'var(--danger)' : 'inherit', fontWeight: isRet ? 700 : 400 }}>
-                            {isRet ? `-${formatCurrency(entry.credit)}` : '—'}
+                            {isRet ? `-${formatCurrency(entry.credit)}` : '-'}
                           </td>
-                          <td style={{ padding: '10px 14px', textAlign: 'right', fontWeight: 800, color: entry.running_balance > 0 ? '#f59e0b' : (entry.running_balance < 0 ? '#10b981' : 'var(--text-main)') }}>
+                          <td style={{ padding: '10px 14px', textAlign: 'right', fontWeight: 800, color: entry.running_balance > 0 ? 'var(--warning-text)' : (entry.running_balance < 0 ? 'var(--text-success)' : 'var(--text-main)') }}>
                             {formatCurrency(entry.running_balance)}
                           </td>
                         </tr>
@@ -677,9 +677,9 @@ const SupplierLedgerView = ({ suppliers = [], preselectedSupplierId = null }) =>
 
                     <td style={{ padding: '10px 12px' }}>
                       <div style={{ fontSize: '0.8rem', color: 'var(--text-main)' }}>{supp.seller_contact_name || supp.phone || 'N/A'}</div>
-                      {supp.messenger_url && (
+                      {safeExternalUrl(supp.messenger_url) && (
                         <a
-                          href={supp.messenger_url}
+                          href={safeExternalUrl(supp.messenger_url)}
                           target="_blank"
                           rel="noopener noreferrer"
                           style={{ fontSize: '0.72rem', color: '#0084ff', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '3px' }}

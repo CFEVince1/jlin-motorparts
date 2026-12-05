@@ -1,14 +1,17 @@
-@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap');
-
 :root, [data-theme='dark'], .dark {
-  --primary: #059669; /* Emerald 600 */
-  --primary-hover: #10b981; /* Emerald 500 */
+  --primary: #10b981; /* Emerald 500 - 6.98:1 on #18181b */
+  --primary-hover: #34d399; /* Emerald 400 - 9.22:1 on #18181b */
+  --btn-primary-bg: #047857; /* Emerald 700 - 5.48:1 with white text */
+  --btn-primary-hover: #065f46; /* Emerald 800 - 7.68:1 with white text */
   --secondary: #09090b;
   --bg-dark: #09090b;
   --surface: #18181b; /* zinc-900 */
   --surface-hover: #27272a; /* zinc-800 */
   --text-main: #f4f4f5; /* text-zinc-100 / white */
   --text-muted: #a1a1aa; /* text-zinc-400 */
+  --text-success: #10b981;
+  --text-warning: #fbbf24;
+  --info-link: #60a5fa; /* Blue 400 - 6.97:1 on #18181b */
   --accent: #10b981;
   --success: #10b981;
   --danger: #ef4444;
@@ -20,9 +23,9 @@
   --glass-bg: #18181b;
   --glass-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
   --input-bg: #18181b; /* bg-zinc-900 */
-  --input-border: #27272a; /* border-zinc-800 */
+  --input-border: #656572; /* 3.09:1 non-text contrast on #18181b */
   --input-color: #f4f4f5; /* text-zinc-100 */
-  --input-placeholder: #71717a;
+  --input-placeholder: #8f8f99; /* 5.53:1 on #18181b */
   --th-bg: rgba(39, 39, 42, 0.6); /* bg-zinc-800/60 */
   --th-color: #d4d4d8; /* text-zinc-300 */
   --td-color: #e4e4e7; /* text-zinc-200 */
@@ -38,7 +41,7 @@
   --btn-secondary-bg: #18181b; /* bg-zinc-900 */
   --btn-secondary-hover: #27272a; /* hover:bg-zinc-800 */
   --btn-secondary-color: #e4e4e7; /* text-zinc-200 */
-  --btn-secondary-border: #27272a; /* border-zinc-800 */
+  --btn-secondary-border: #656572; /* 3.09:1 non-text contrast on #18181b */
   --sidebar-bg: #09090b; /* bg-zinc-950 */
   --sidebar-border: #27272a; /* border-zinc-800 */
   --sidebar-link: #a1a1aa; /* text-zinc-400 */
@@ -48,33 +51,38 @@
 
 [data-theme='light'], .light {
   /* Soft Warm Off-White Stone & Calm Emerald Palette (Anti-Glare / Eye-Friendly) */
-  --primary: #047857; /* Calmer Emerald-700 (richer, non-neon on light canvas) */
+  --primary: #047857; /* Calmer Emerald-700 (5.30:1 on #fcfbf9) */
   --primary-hover: #065f46; /* Emerald-800 on hover */
+  --btn-primary-bg: #047857;
+  --btn-primary-hover: #065f46;
   --secondary: #f8f7f4; /* Stone-50 panel */
-  --bg-dark: #f2f1ed; /* Main canvas background (cuts 10-15% glare immediately) */
+  --bg-dark: #f2f1ed; /* Main canvas background */
   --bg-canvas: #f2f1ed;
   --bg-panel: #f8f7f4;
   --bg-card: #fcfbf9;
   --surface: #fcfbf9; /* Soft Alabaster / Stone-50 product cards & surfaces */
   --surface-panel: #f8f7f4; /* Stone-50 left sidebar & right cart checkout panel */
   --surface-hover: #eceae4; /* Stone-100 warm hover state */
-  --text-main: #262522; /* Soft charcoal stone-800 for titles & prices (no halation/blur) */
-  --text-muted: #6b6860; /* Muted stone-500 for SKUs & category labels */
+  --text-main: #262522; /* Soft charcoal stone-800 */
+  --text-muted: #6b6860; /* Muted stone-500 (5.38:1 on #fcfbf9) */
+  --text-success: #047857;
+  --text-warning: #b45309;
+  --info-link: #1d4ed8;
   --accent: #047857;
   --success: #047857;
   --danger: #dc2626;
   --warning: #b45309;
-  --warning-text: #92400e; /* Deep rich amber-800: high contrast & clear on light */
+  --warning-text: #92400e; /* Deep rich amber-800 */
   --warning-bg: #fef3c7; /* Warm soft amber-100 */
   --warning-border: #fcd34d; /* amber-300 */
-  --border: #e2e0d8; /* border-stone-200 subtle divider (no harsh contrast) */
+  --border: #e2e0d8; /* border-stone-200 subtle divider */
   --border-subtle: #e2e0d8;
   --glass-bg: #f8f7f4;
   --glass-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.04), 0 1px 2px -1px rgba(0, 0, 0, 0.02);
   --input-bg: #fcfbf9; /* Soft alabaster input */
-  --input-border: #d8d5cb; /* Stone-300 */
+  --input-border: #8a867c; /* 3.51:1 non-text contrast on #fcfbf9 */
   --input-color: #262522; /* Stone-800 */
-  --input-placeholder: #8c887b; /* Stone-400 */
+  --input-placeholder: #6b6860; /* 5.38:1 on #fcfbf9 */
   --th-bg: #eae8e1; /* Stone-150 header */
   --th-color: #262522;
   --td-color: #262522;
@@ -90,7 +98,7 @@
   --btn-secondary-bg: #fcfbf9;
   --btn-secondary-hover: #eceae4;
   --btn-secondary-color: #262522;
-  --btn-secondary-border: #d8d5cb;
+  --btn-secondary-border: #8a867c; /* 3.51:1 non-text contrast on #fcfbf9 */
   --sidebar-bg: #f8f7f4; /* Stone-50 left sidebar */
   --sidebar-border: #e2e0d8; /* border-stone-200 */
   --sidebar-link: #6b6860; /* text-stone-500 */
@@ -115,12 +123,48 @@ body {
 
 /* Page Headings: text-zinc-900 dark:text-white */
 h1 {
-  font-size: 1.25rem !important; /* text-xl */
+  font-size: 1.25rem;
   font-weight: 700 !important;
   letter-spacing: -0.025em !important;
   color: var(--text-main) !important;
   margin-bottom: 16px !important;
   transition: color 0.2s ease;
+}
+
+.login-title {
+  font-size: 1.5rem;
+  margin-bottom: 6px !important;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+a[href],
+button:not(:disabled),
+select:not(:disabled),
+summary,
+label[for],
+[role="button"]:not([aria-disabled="true"]),
+input[type="checkbox"]:not(:disabled),
+input[type="radio"]:not(:disabled) {
+  cursor: pointer;
+}
+
+button:disabled,
+select:disabled,
+input:disabled,
+textarea:disabled,
+[aria-disabled="true"] {
+  cursor: not-allowed;
 }
 
 h2, h3, h4, h5, h6 {
@@ -155,7 +199,6 @@ textarea.input-premium {
   border: 1px solid var(--input-border);
   color: var(--input-color);
   transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
-  outline: none;
 }
 
 /* Prevent iOS Mobile Safari auto-zooming on focus when font-size < 16px */
@@ -170,7 +213,7 @@ textarea.input-premium {
   input[type="search"],
   select {
     font-size: 16px !important;
-    min-height: 38px;
+    min-height: 44px;
   }
 
   /* Keep table and inline inputs compact */
@@ -190,9 +233,8 @@ textarea.input-premium {
 }
 
 .input-premium:focus {
-  border-color: #059669;
-  box-shadow: 0 0 0 1px #059669;
-  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px var(--primary);
 }
 
 .input-premium:disabled {
@@ -246,16 +288,16 @@ textarea:focus-visible {
 
 /* Buttons - Emerald Brand Accent */
 .btn-primary {
-  background-color: var(--primary);
+  background-color: var(--btn-primary-bg);
   color: #ffffff;
-  border: 1px solid var(--primary);
+  border: 1px solid var(--btn-primary-bg);
   height: 40px;
   padding: 8px 16px;
   border-radius: 8px;
   font-size: 0.85rem;
   font-weight: 600;
   cursor: pointer;
-  transition: background-color 0.2s ease, transform 0.1s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.1s ease;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -263,8 +305,19 @@ textarea:focus-visible {
 }
 
 .btn-primary:hover:not(:disabled) {
-  background-color: var(--primary-hover);
-  border-color: var(--primary-hover);
+  background-color: var(--btn-primary-hover);
+  border-color: var(--btn-primary-hover);
+}
+
+.btn-primary:active:not(:disabled),
+.btn-secondary:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.btn-primary:disabled,
+.btn-secondary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 /* Secondary / Logout Button:
@@ -296,7 +349,7 @@ textarea:focus-visible {
 @media (max-width: 1024px) {
   .btn-primary,
   .btn-secondary {
-    min-height: 38px;
+    min-height: 44px;
     padding: 8px 14px;
     font-size: 0.88rem;
   }
@@ -901,7 +954,6 @@ tr:hover td {
   background-color: var(--primary);
   border-radius: 50%;
   display: inline-block;
-  animation: pulse-dot 2s infinite ease-in-out;
 }
 
 @keyframes spin {
@@ -971,6 +1023,37 @@ tr:hover td {
 /* TABLET & MOBILE VIEWPORT (< 1024px)                        */
 /* iPad Mini, iPad Air, Surface, Android Tablets & Phones     */
 /* ========================================================== */
+.kpi-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.kpi-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 1023px) {
+  .kpi-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .kpi-grid-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .kpi-grid-3,
+  .kpi-grid-4 {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 1023px) {
   .app-container {
     flex-direction: column;
@@ -980,17 +1063,49 @@ tr:hover td {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    height: 56px;
-    padding: 0 14px;
+    min-height: 60px;
+    padding: 6px 10px;
+    gap: 8px;
     background-color: var(--surface);
     border-bottom: 1px solid var(--border);
     flex-shrink: 0;
     z-index: 100;
   }
 
+  .mobile-brand-block {
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .mobile-brand-title {
+    font-size: 0.88rem;
+    font-weight: 800;
+    color: var(--text-main);
+    line-height: 1.15;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mobile-brand-subtitle {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    letter-spacing: 0.3px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  @media (max-width: 480px) {
+    .mobile-brand-subtitle,
+    .mobile-menu-label {
+      display: none;
+    }
+  }
+
   .main-content {
     padding: 16px;
-    height: calc(100vh - 56px);
+    height: calc(100vh - 60px);
     width: 100%;
   }
 
@@ -1199,10 +1314,10 @@ tr:hover td {
     flex-direction: column !important;
   }
 
-  /* 2. Make the POS Product Cards bigger for fingers to tap */
+  /* Make POS product cards comfortable without wrapping buttons/prices at tablet width */
   .product-grid,
   .pos-product-cards-grid {
-    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)) !important;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)) !important;
     gap: 10px;
   }
 
@@ -1379,8 +1494,8 @@ tr:hover td {
     visibility: hidden !important;
   }
 
-  /* 2. Neutralize modal wrappers & receipt overlays when printing */
-  [role="dialog"],
+  /* Neutralize printable receipt overlays; keep non-print dialogs hidden */
+  [role="dialog"]:not(.no-print),
   .receipt-modal,
   .receipt-overlay:not(.no-print) {
     visibility: visible !important;

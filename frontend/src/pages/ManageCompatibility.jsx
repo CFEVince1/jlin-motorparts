@@ -288,7 +288,7 @@ const ManageCompatibility = () => {
                     </h2>
                     {selectedProduct && (
                         <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                            Configuring: <strong style={{ color: 'var(--primary)' }}>{selectedProduct.part_number} — {selectedProduct.product_name || selectedProduct.name}</strong>
+                            Configuring: <strong style={{ color: 'var(--primary)' }}>{selectedProduct.part_number} - {selectedProduct.product_name || selectedProduct.name}</strong>
                         </span>
                     )}
                 </div>
@@ -316,7 +316,7 @@ const ManageCompatibility = () => {
                             <option value="">-- Choose a Product ({products.length} in catalog) --</option>
                             {products.map(p => (
                                 <option key={p.id} value={p.id}>
-                                    {p.part_number} — {p.product_name || p.name} {p.compatibility_display ? `[Fits: ${p.compatibility_display}]` : '[Universal / 0 units]'}
+                                    {p.part_number} - {p.product_name || p.name} {p.compatibility_display ? `[Fits: ${p.compatibility_display}]` : '[Universal / 0 units]'}
                                 </option>
                             ))}
                         </select>
@@ -339,7 +339,7 @@ const ManageCompatibility = () => {
                                 }}>
                                     <div>
                                         <div style={{ fontWeight: 'bold', color: 'var(--primary)', fontSize: '0.95rem' }}>
-                                            {selectedProduct.part_number} — {selectedProduct.product_name || selectedProduct.name}
+                                            {selectedProduct.part_number} - {selectedProduct.product_name || selectedProduct.name}
                                         </div>
                                         <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '4px' }}>
                                             Category: <strong>{selectedProduct.category || '-'}</strong> | Brand: <strong>{selectedProduct.brand || '-'}</strong> | Stock: <strong>{selectedProduct.stock ?? 0} units</strong>

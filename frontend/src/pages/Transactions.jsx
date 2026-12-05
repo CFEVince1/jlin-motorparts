@@ -8,21 +8,13 @@ import { notifyInventoryChange, subscribeToInventoryChange } from '../utils/sync
 import Spinner from '../components/Spinner';
 import { getProductSnapshotMatch, normalizeSearchText } from '../utils/productFilter';
 import useTableFilter from '../hooks/useTableFilter';
-import { formatCurrency, formatAuditDate } from '../utils/formatters';
+import { formatCurrency, formatAuditDate, formatShortOrderNo, formatRoleLabel } from '../utils/formatters';
 import { getLedgerCategoryCode } from '../utils/categoryTaxonomy';
 import ReceiptPrint from '../components/ReceiptPrint';
 import PrintTransactionsReportModal from '../components/PrintTransactionsReportModal';
 import ExchangeSlipModal from '../components/ExchangeSlipModal';
 
-export const formatShortOrderNo = (raw) => {
-    if (!raw) return '—';
-    let str = String(raw).trim();
-    // Strip redundant 4-digit year e.g. SO-2026-0111 -> SO-0111, SO-2026-GC-01 -> SO-GC01, SO-2026-BAL-01 -> SO-BAL01
-    str = str.replace(/^SO-\d{4}-/i, 'SO-');
-    str = str.replace(/^SO-GC-0*(\d+)/i, (_, p1) => `SO-GC${p1.padStart(2, '0')}`);
-    str = str.replace(/^SO-BAL-0*(\d+)/i, (_, p1) => `SO-BAL${p1.padStart(2, '0')}`);
-    return str;
-};
+export { formatShortOrderNo };
 
 const Transactions = ({ embedded = false, defaultTab, onStartReplacement }) => {
     const { user } = useContext(AuthContext);
@@ -688,7 +680,7 @@ const Transactions = ({ embedded = false, defaultTab, onStartReplacement }) => {
                     color: '#60a5fa',
                     border: '1px solid rgba(59, 130, 246, 0.35)'
                 }} title={t.swap_details ? `Replaced: ${t.swap_details}` : 'Item replacement processed'}>
-                    🔁 Replaced
+                    Replaced
                 </span>
             );
         }
@@ -829,7 +821,7 @@ const Transactions = ({ embedded = false, defaultTab, onStartReplacement }) => {
                     >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                             <span style={{ fontSize: '0.82rem', fontWeight: 800, color: '#16a34a', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                                💵 Cash
+                                Cash
                             </span>
                             {paymentMethodFilter === 'CASH' ? (
                                 <span style={{ fontSize: '0.66rem', fontWeight: 700, background: '#16a34a', color: '#fff', padding: '2px 8px', borderRadius: '10px' }}>
@@ -867,7 +859,7 @@ const Transactions = ({ embedded = false, defaultTab, onStartReplacement }) => {
                     >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                             <span style={{ fontSize: '0.82rem', fontWeight: 800, color: '#2563eb', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                                📱 GCash
+                                GCash
                             </span>
                             {paymentMethodFilter === 'GCASH' ? (
                                 <span style={{ fontSize: '0.66rem', fontWeight: 700, background: '#2563eb', color: '#fff', padding: '2px 8px', borderRadius: '10px' }}>
@@ -909,7 +901,7 @@ const Transactions = ({ embedded = false, defaultTab, onStartReplacement }) => {
                     >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                             <span style={{ fontSize: '0.82rem', fontWeight: 800, color: '#9333ea', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                                📊 Total
+                                Total
                             </span>
                             {(paymentMethodFilter === 'ALL' && filterType === 'ALL') ? (
                                 <span style={{ fontSize: '0.66rem', fontWeight: 700, background: '#9333ea', color: '#fff', padding: '2px 8px', borderRadius: '10px' }}>
@@ -1097,7 +1089,7 @@ const Transactions = ({ embedded = false, defaultTab, onStartReplacement }) => {
                                         <option value="ALL">All Cashiers</option>
                                         {usersList.map((u) => (
                                             <option key={u.id} value={u.username}>
-                                                {u.username} ({u.role})
+                                                {u.username} ({formatRoleLabel(u.role)})
                                             </option>
                                         ))}
                                     </select>
@@ -1166,10 +1158,10 @@ const Transactions = ({ embedded = false, defaultTab, onStartReplacement }) => {
                                             Transaction Status / Type
                                         </div>
                                         {[
-                                            { key: 'ALL', label: 'all statuses', icon: '📋' },
-                                            { key: 'SWAP', label: 'replacements / swaps', icon: '🔁' },
-                                            { key: 'VOID', label: 'voided sales', icon: '🚫' },
-                                            { key: 'DISCOUNT', label: 'discounted', icon: '🏷️' }
+                                            { key: 'ALL', label: 'all statuses' },
+                                            { key: 'SWAP', label: 'replacements / swaps' },
+                                            { key: 'VOID', label: 'voided sales' },
+                                            { key: 'DISCOUNT', label: 'discounted' }
                                         ].map(item => {
                                             const isActive = filterType === item.key;
                                             return (
@@ -1220,9 +1212,9 @@ const Transactions = ({ embedded = false, defaultTab, onStartReplacement }) => {
                                             Payment Method
                                         </div>
                                         {[
-                                            { key: 'ALL', label: 'all payments', icon: '🌐' },
-                                            { key: 'CASH', label: 'cash only', icon: '💵' },
-                                            { key: 'GCASH', label: 'gcash only', icon: '📱' }
+                                            { key: 'ALL', label: 'all payments' },
+                                            { key: 'CASH', label: 'cash only' },
+                                            { key: 'GCASH', label: 'gcash only' }
                                         ].map(item => {
                                             const isActive = paymentMethodFilter === item.key;
                                             return (
@@ -1335,7 +1327,7 @@ const Transactions = ({ embedded = false, defaultTab, onStartReplacement }) => {
                                             fontSize: '0.78rem'
                                         }}>
                                             <span>
-                                                📅 {(() => {
+                                                {(() => {
                                                     if (filterStartDate && filterEndDate && filterStartDate !== filterEndDate) {
                                                         if (filterTf === 'month') return `This Month (${filterStartDate} to ${filterEndDate})`;
                                                         if (filterTf === 'week') return `This Week (${filterStartDate} to ${filterEndDate})`;
@@ -1369,7 +1361,7 @@ const Transactions = ({ embedded = false, defaultTab, onStartReplacement }) => {
                                             fontWeight: 700,
                                             fontSize: '0.78rem'
                                         }}>
-                                            <span>{paymentMethodFilter === 'CASH' ? '💵 Cash Only' : '📱 GCash Only'}</span>
+                                            <span>{paymentMethodFilter === 'CASH' ? 'Cash Only' : 'GCash Only'}</span>
                                             <button
                                                 type="button"
                                                 onClick={() => handleSetPaymentMethod('ALL')}
@@ -1395,9 +1387,9 @@ const Transactions = ({ embedded = false, defaultTab, onStartReplacement }) => {
                                             fontSize: '0.78rem'
                                         }}>
                                             <span>
-                                                {filterType === 'VOID' ? '🚫 Void' :
-                                                 filterType === 'DISCOUNT' ? '🏷️ Discount' :
-                                                 filterType === 'SWAP' ? '🔁 Replacements / Swaps' : filterType.toLowerCase()}
+                                                {filterType === 'VOID' ? 'Void' :
+                                                 filterType === 'DISCOUNT' ? 'Discount' :
+                                                 filterType === 'SWAP' ? 'Replacements / Swaps' : filterType.toLowerCase()}
                                             </span>
                                             <button
                                                 type="button"
@@ -1423,7 +1415,7 @@ const Transactions = ({ embedded = false, defaultTab, onStartReplacement }) => {
                                             fontWeight: 700,
                                             fontSize: '0.78rem'
                                         }}>
-                                            <span>👤 Cashier: {userFilter}</span>
+                                            <span>Cashier: {userFilter}</span>
                                             <button
                                                 type="button"
                                                 onClick={() => {
@@ -1459,15 +1451,15 @@ const Transactions = ({ embedded = false, defaultTab, onStartReplacement }) => {
                             {loading ? <Spinner text="Loading transactions..." /> : (
                                 <>
                                 <div className="table-container" style={{ width: '100%', overflowX: 'auto', borderRadius: '8px', border: '1px solid var(--border)' }}>
-                                <table style={{ width: '100%', minWidth: '1000px', tableLayout: 'fixed' }}>
+                                <table style={{ width: '100%', minWidth: '820px', tableLayout: 'fixed' }}>
                                     <thead>
                                         <tr>
-                                            <th style={{ width: '14%', minWidth: '140px', padding: '8px 12px' }}>Order &amp; Payment</th>
-                                            <th style={{ width: '15%', minWidth: '140px', padding: '8px 10px' }}>Date &amp; Cashier</th>
-                                            <th style={{ width: '36%', minWidth: '280px', padding: '8px 10px' }}>Purchased Items</th>
-                                            <th className="text-right" style={{ width: '13%', minWidth: '115px', padding: '8px 10px' }}>Total Amount</th>
-                                            <th style={{ textAlign: 'center', width: '8%', minWidth: '85px', padding: '8px 6px' }}>Status</th>
-                                            <th style={{ textAlign: 'center', width: '14%', minWidth: '155px', padding: '8px 6px' }}>Actions</th>
+                                            <th style={{ width: '15%', minWidth: '120px', padding: '8px 10px' }}>Order &amp; Payment</th>
+                                            <th style={{ width: '15%', minWidth: '120px', padding: '8px 8px' }}>Date &amp; Cashier</th>
+                                            <th style={{ width: '32%', minWidth: '210px', padding: '8px 8px' }}>Purchased Items</th>
+                                            <th className="text-right" style={{ width: '13%', minWidth: '100px', padding: '8px 8px' }}>Total Amount</th>
+                                            <th style={{ textAlign: 'center', width: '9%', minWidth: '75px', padding: '8px 6px' }}>Status</th>
+                                            <th style={{ textAlign: 'center', width: '16%', minWidth: '150px', padding: '8px 6px' }}>Actions</th>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -1515,7 +1507,7 @@ const Transactions = ({ embedded = false, defaultTab, onStartReplacement }) => {
                                                                             border: '1px solid rgba(59, 130, 246, 0.4)',
                                                                             whiteSpace: 'nowrap'
                                                                         }} title={t.swap_details ? `Replaced: ${t.swap_details}` : 'Item replacement processed'}>
-                                                                            🔁 Replacement {Number(t.swap_top_up_paid) > 0 ? `(+₱${Number(t.swap_top_up_paid).toFixed(2)} ${t.swap_payment_method || t.payment_method})` : ''}
+                                                                            Replacement {Number(t.swap_top_up_paid) > 0 ? `(+₱${Number(t.swap_top_up_paid).toFixed(2)} ${t.swap_payment_method || t.payment_method})` : ''}
                                                                         </span>
                                                                     ) : t.payment_method === 'Split' ? (
                                                                         <span style={{
@@ -1675,7 +1667,7 @@ const Transactions = ({ embedded = false, defaultTab, onStartReplacement }) => {
                                                                             textOverflow: 'ellipsis',
                                                                             whiteSpace: 'nowrap'
                                                                         }} title={`Exchanged: ${t.swap_details}`}>
-                                                                            <span>🔁 Replaced: {t.swap_details}</span>
+                                                                            <span>Replaced: {t.swap_details}</span>
                                                                         </div>
                                                                     )}
                                                                 </div>
@@ -1901,7 +1893,7 @@ const Transactions = ({ embedded = false, defaultTab, onStartReplacement }) => {
                                 textAlign: 'center',
                                 width: '100%'
                             }}>
-                                ⚠️ THIS TRANSACTION HAS BEEN VOIDED / REOPENED
+                                THIS TRANSACTION HAS BEEN VOIDED / REOPENED
                             </div>
                         )}
 
@@ -2092,7 +2084,7 @@ const Transactions = ({ embedded = false, defaultTab, onStartReplacement }) => {
                             color: 'var(--text-main)',
                             lineHeight: '1.35'
                         }}>
-                            <strong>⚠️ Warning:</strong> Voiding will cancel this transaction and automatically restore all items and serial numbers back into active stock.
+                            <strong>Warning:</strong> Voiding will cancel this transaction and automatically restore all items and serial numbers back into active stock.
                         </div>
 
                         <div style={{ marginBottom: '14px' }}>

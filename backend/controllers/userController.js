@@ -25,7 +25,7 @@ exports.getAllUsers = async (req, res) => {
                 u.username, 
                 u.full_name, 
                 u.role, 
-                u.pin, 
+                CASE WHEN u.pin IS NOT NULL AND u.pin != '' THEN 1 ELSE 0 END AS has_pin, 
                 u.is_active, 
                 u.is_logged_in,
                 u.last_login_at,
@@ -54,33 +54,37 @@ exports.getAllUsers = async (req, res) => {
     }
 };
 
+const isStrongPassword = (pw) =>
+    typeof pw === 'string' && pw.length >= 8 && /[a-zA-Z]/.test(pw) && /\d/.test(pw);
+
 exports.createUser = async (req, res) => {
     const { username, full_name, password, role = 'cashier', pin = '1234', is_active = 1 } = req.body;
 
     if (!username || username.trim().length < 3) {
         return res.status(400).json({ message: 'Username must be at least 3 characters' });
     }
-    if (!password || typeof password !== 'string' || password.length < 6) {
-        return res.status(400).json({ message: 'Password must be at least 6 characters' });
+    if (!isStrongPassword(password)) {
+        return res.status(400).json({ message: 'Password must be at least 8 characters and include at least one letter and one number.' });
     }
     const cleanRole = (role || 'cashier').toLowerCase();
     if (!VALID_ROLES.includes(cleanRole)) {
         return res.status(400).json({ message: 'Invalid role. Choose Owner/Admin or Cashier/Staff.' });
     }
 
-    let cleanPin = null;
+    let hashedPin = null;
     if (cleanRole === 'admin') {
-        cleanPin = pin && pin.toString().trim() ? pin.toString().trim() : '';
+        const cleanPin = pin && pin.toString().trim() ? pin.toString().trim() : '';
         if (!/^\d{4,6}$/.test(cleanPin)) {
             return res.status(400).json({ message: 'Admin Approval PIN must be 4 to 6 numeric digits' });
         }
+        hashedPin = await bcrypt.hash(cleanPin, 10);
     }
 
     try {
         const hashedPassword = await bcrypt.hash(password, 10);
         const [result] = await db.query(
             'INSERT INTO users (username, full_name, password, password_hash, role, pin, is_active, token_version) VALUES (?, ?, ?, ?, ?, ?, ?, 1)',
-            [username.trim(), (full_name || username).trim(), hashedPassword, hashedPassword, cleanRole, cleanPin, is_active ? 1 : 0]
+            [username.trim(), (full_name || username).trim(), hashedPassword, hashedPassword, cleanRole, hashedPin, is_active ? 1 : 0]
         );
         res.status(201).json({ message: 'User created successfully', userId: result.insertId });
     } catch (err) {
@@ -101,8 +105,8 @@ exports.updateUser = async (req, res) => {
     if (username !== undefined && username.trim().length < 3) {
         return res.status(400).json({ message: 'Username must be at least 3 characters' });
     }
-    if (password && (typeof password !== 'string' || password.length < 6)) {
-        return res.status(400).json({ message: 'Password must be at least 6 characters' });
+    if (password && !isStrongPassword(password)) {
+        return res.status(400).json({ message: 'Password must be at least 8 characters and include at least one letter and one number.' });
     }
 
     const cleanRole = role ? role.toLowerCase() : undefined;
@@ -162,8 +166,16 @@ exports.updateUser = async (req, res) => {
         }
 
         if (pin !== undefined) {
-            updates.push('pin = ?');
-            values.push(pin.toString().trim());
+            const cleanPin = pin && String(pin).trim() ? String(pin).trim() : null;
+            if (cleanPin !== null) {
+                if (!/^\d{4,6}$/.test(cleanPin)) {
+                    return res.status(400).json({ message: 'Admin Approval PIN must be 4 to 6 numeric digits' });
+                }
+                updates.push('pin = ?');
+                values.push(await bcrypt.hash(cleanPin, 10));
+            } else {
+                updates.push('pin = NULL');
+            }
         }
 
         if (is_active !== undefined) {
@@ -259,11 +271,15 @@ exports.deleteUser = async (req, res) => {
         const [salesRows] = await db.query('SELECT id FROM sales WHERE user_id = ? LIMIT 1', [targetId]);
         const [ledgerRows] = await db.query('SELECT id FROM inventory_transactions WHERE created_by = ? LIMIT 1', [targetId]);
         const [receivingRows] = await db.query('SELECT id FROM receiving_records WHERE received_by = ? LIMIT 1', [targetId]);
+        const [shiftRows] = await db.query('SELECT id FROM cash_floats WHERE staff_id = ? OR assigned_by_id = ? LIMIT 1', [targetId, targetId]);
+        const [auditRows] = await db.query('SELECT id FROM audit_logs WHERE user_id = ? LIMIT 1', [targetId]);
 
         const blockers = [];
         if (salesRows.length > 0) blockers.push('sales transactions');
         if (ledgerRows.length > 0) blockers.push('inventory ledger history');
         if (receivingRows.length > 0) blockers.push('stock receiving records');
+        if (shiftRows.length > 0) blockers.push('shift cash records');
+        if (auditRows.length > 0) blockers.push('audit log entries');
 
         if (blockers.length > 0) {
             // Soft-deactivate if referenced

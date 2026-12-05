@@ -3,6 +3,7 @@ import { Edit2, X, Lock, CheckCircle, Package } from 'lucide-react';
 import api from '../services/api';
 import toast from 'react-hot-toast';
 import { CANONICAL_6_CATEGORIES } from '../utils/categoryTaxonomy';
+import { useEscapeKey } from '../utils/useEscapeKey';
 
 /**
  * ProductEditModal Component
@@ -61,6 +62,7 @@ export const ProductEditModal = ({
     }
   }, [product]);
 
+  useEscapeKey(Boolean(isOpen && product && !asPanel), onClose);
   if (!isOpen || !product) return null;
 
   const currentStock = product.current_stock ?? product.stock ?? 0;
@@ -206,7 +208,7 @@ export const ProductEditModal = ({
             Updating: <strong style={{ color: 'var(--text-main)' }}>{product.product_name || product.name}</strong> ({product.part_number || 'No Part #'})
           </div>
         </div>
-        <button onClick={onClose} disabled={submitting} className="btn-secondary" style={{ padding: '6px 12px', fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}>
+        <button type="button" onClick={onClose} disabled={submitting} className="btn-secondary" style={{ padding: '6px 12px', fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}>
           <X size={16} /> <span>Close</span>
         </button>
       </div>
@@ -238,7 +240,10 @@ export const ProductEditModal = ({
           </span>
         </div>
 
-        {product.is_serialized ? (
+        {product.is_serialized ? (() => {
+          const serialList = product.serials || [];
+          const totalSerialUnits = serialList.reduce((sum, s) => sum + Number(s.quantity ?? 1), 0);
+          return (
           <div style={{
             padding: '10px 14px',
             background: 'rgba(22, 163, 74, 0.05)',
@@ -246,19 +251,19 @@ export const ProductEditModal = ({
             border: '1px solid rgba(22, 163, 74, 0.25)',
             marginBottom: '16px'
           }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: product.serials?.length ? '6px' : 0 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: serialList.length ? '6px' : 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                 <span className="badge-pill badge-serialized" style={{ fontSize: '0.72rem' }}>
                   Serialized Product
                 </span>
                 <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                  ({product.serials?.length || 0} active serials registered)
+                  ({totalSerialUnits} active unit{totalSerialUnits === 1 ? '' : 's'} across {serialList.length} serial lot{serialList.length === 1 ? '' : 's'})
                 </span>
               </div>
             </div>
-            {product.serials && product.serials.length > 0 && (
+            {serialList.length > 0 && (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', maxHeight: '72px', overflowY: 'auto' }}>
-                {product.serials.map((s, idx) => (
+                {serialList.map((s, idx) => (
                   <span key={s.id || idx} style={{
                     fontFamily: 'monospace',
                     fontSize: '0.72rem',
@@ -269,13 +274,14 @@ export const ProductEditModal = ({
                     padding: '1px 6px',
                     borderRadius: '4px'
                   }}>
-                    {s.serial_number}
+                    {s.serial_number}{Number(s.quantity || 1) > 1 ? ` (×${s.quantity})` : ''}
                   </span>
                 ))}
               </div>
             )}
           </div>
-        ) : null}
+          );
+        })() : null}
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
@@ -512,7 +518,12 @@ export const ProductEditModal = ({
   }
 
   return (
-    <div className="receipt-overlay no-print" style={{
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Edit Product Metadata"
+      className="receipt-overlay no-print"
+      style={{
       position: 'fixed',
       inset: 0,
       background: 'rgba(0,0,0,0.75)',

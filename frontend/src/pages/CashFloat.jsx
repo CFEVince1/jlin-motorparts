@@ -34,8 +34,9 @@ import {
 } from 'lucide-react';
 import api from '../services/api';
 import toast from 'react-hot-toast';
-import { formatCurrency, formatAuditDate } from '../utils/formatters';
+import { formatCurrency, formatAuditDate, formatRoleLabel } from '../utils/formatters';
 import { notifyInventoryChange, subscribeToInventoryChange } from '../utils/syncEvents';
+import { useEscapeKey } from '../utils/useEscapeKey';
 
 export const CashFloat = () => {
     const { user } = useContext(AuthContext);
@@ -150,7 +151,10 @@ export const CashFloat = () => {
         activeShiftCode: null,
         activeStartTime: null,
         pendingSignOffCount: 0,
-        pendingSignOffAmount: 0
+        pendingSignOffAmount: 0,
+        pendingRemitCount: 0,
+        pendingRemitAmount: 0,
+        pendingShifts: []
     });
 
     // Mid-Shift Cash Drop (Safe Remittance) Modal State
@@ -165,6 +169,7 @@ export const CashFloat = () => {
     const [showForceCloseModal, setShowForceCloseModal] = useState(false);
     const [forceCloseShift, setForceCloseShift] = useState(null);
     const [forceCloseActual, setForceCloseActual] = useState('');
+    const [forceCloseReason, setForceCloseReason] = useState('Regular End of Day');
     const [forceCloseNotes, setForceCloseNotes] = useState('');
     const [submittingForceClose, setSubmittingForceClose] = useState(false);
 
@@ -310,7 +315,7 @@ export const CashFloat = () => {
                 starting_cash: startingAmount,
                 notes: openShiftForm.notes,
                 staff_id: openShiftForm.staff_id || undefined,
-                auto_sign_off_pending: summaryStats.pendingSignOffCount > 0,
+                auto_sign_off_pending: (summaryStats.pendingRemitCount || 0) > 0,
                 ...(useDenomOpen ? {
                     bills_1000: openShiftForm.bills_1000,
                     bills_500: openShiftForm.bills_500,
@@ -472,6 +477,9 @@ export const CashFloat = () => {
             toast.success(res.data?.message || `Shift ${shiftCode} approved and ended!`);
             setSignOffModalShift(null);
             setSignOffDetails(null);
+            if (showPendingQueueModal && (summaryStats.pendingShifts?.length || 0) <= 1) {
+                setShowPendingQueueModal(false);
+            }
             fetchRecords();
             fetchStaffList();
             fetchSummary();
@@ -487,75 +495,95 @@ export const CashFloat = () => {
 
     const handleAdminSignOff = handleOpenSignOffModal;
 
-    const [isQuickSigningOff, setIsQuickSigningOff] = useState(false);
-    const handleQuickSignOffPending = async () => {
-        if (!window.confirm(`Sign off on the pending shift remittance (${formatCurrency(summaryStats.pendingSignOffAmount || 0)}) and complete shift closure? This will unlock the register for new shifts.`)) return;
-        setIsQuickSigningOff(true);
-        try {
-            const res = await api.post('/cash-float/sign-off-pending', {});
-            toast.success(res.data?.message || 'Shift signed off and completed successfully!');
-            fetchActiveShift();
-            fetchRecords();
-            fetchStaffList();
+    const [showPendingQueueModal, setShowPendingQueueModal] = useState(false);
+    const [confirmDialog, setConfirmDialog] = useState(null);
+    const [confirmBusy, setConfirmBusy] = useState(false);
+
+    useEscapeKey(Boolean(confirmDialog), () => setConfirmDialog(null), confirmBusy);
+    useEscapeKey(Boolean(signOffModalShift), () => setSignOffModalShift(null), signingOffId !== null);
+    useEscapeKey(showForceCloseModal, () => setShowForceCloseModal(false), submittingForceClose);
+    useEscapeKey(showPendingQueueModal && !signOffModalShift && !confirmDialog && !showForceCloseModal, () => setShowPendingQueueModal(false));
+
+    const handleOpenPendingRemittances = () => {
+        const list = summaryStats.pendingShifts || [];
+        if (list.length === 1) {
+            handleOpenSignOffModal(list[0]);
+            return;
+        }
+        if (list.length > 1) {
+            setShowPendingQueueModal(true);
+            return;
+        }
+        if ((summaryStats.pendingSignOffCount || 0) > 0) {
+            setActiveTab('history');
             fetchSummary();
-            notifyInventoryChange('shift_sign_off');
-        } catch (err) {
-            toast.error(err.response?.data?.message || 'Failed to sign off pending shift');
-        } finally {
-            setIsQuickSigningOff(false);
         }
     };
 
     // 5. ADMIN CANCEL SHIFT (Accidental open with 0 sales)
-    const handleCancelShift = async (shift) => {
+    const handleCancelShift = (shift) => {
         if (!isAdmin) return;
         const shiftId = shift.active_float_id || shift.id;
         const shiftCode = shift.active_shift_code || shift.shift_code || `SHIFT-${shiftId}`;
         const staffName = shift.username || shift.staff_username || 'staff';
         const confirmMsg = `Cancel accidental shift ${shiftCode} for @${staffName}?\n\nStaff will be reset to Off-Shift. This is only allowed if 0 sales were punched.`;
-        if (!window.confirm(confirmMsg)) return;
 
-        setActionInProgressShiftId(shiftId);
-        try {
-            const res = await api.post(`/cash-float/${shiftId}/cancel`);
-            toast.success(res.data?.message || 'Shift canceled successfully.');
-            fetchActiveShift();
-            fetchRecords();
-            fetchStaffList();
-            fetchSummary();
-            notifyInventoryChange('shift_cancel');
-        } catch (err) {
-            console.error('Failed to cancel shift:', err);
-            toast.error(err.response?.data?.message || 'Failed to cancel shift');
-        } finally {
-            setActionInProgressShiftId(null);
-        }
+        setConfirmDialog({
+            title: 'Cancel Accidental Shift',
+            message: confirmMsg,
+            confirmLabel: 'Yes, Cancel Shift',
+            tone: 'danger',
+            onConfirm: async () => {
+                setActionInProgressShiftId(shiftId);
+                try {
+                    const res = await api.post(`/cash-float/${shiftId}/cancel`);
+                    toast.success(res.data?.message || 'Shift canceled successfully.');
+                    fetchActiveShift();
+                    fetchRecords();
+                    fetchStaffList();
+                    fetchSummary();
+                    notifyInventoryChange('shift_cancel');
+                } catch (err) {
+                    console.error('Failed to cancel shift:', err);
+                    toast.error(err.response?.data?.message || 'Failed to cancel shift');
+                } finally {
+                    setActionInProgressShiftId(null);
+                }
+            }
+        });
     };
 
     // 6. ADMIN REOPEN SHIFT (Undo accidental close / return to selling)
-    const handleReopenShift = async (shift) => {
+    const handleReopenShift = (shift) => {
         if (!isAdmin) return;
         const shiftId = shift.active_float_id || shift.id;
         const shiftCode = shift.active_shift_code || shift.shift_code || `SHIFT-${shiftId}`;
         const staffName = shift.username || shift.staff_username || 'staff';
         const confirmMsg = `Reopen shift ${shiftCode} for @${staffName}?\n\nStaff will be put back on Active Duty and can immediately resume punching sales with all previous shift numbers preserved.`;
-        if (!window.confirm(confirmMsg)) return;
 
-        setActionInProgressShiftId(shiftId);
-        try {
-            const res = await api.post(`/cash-float/${shiftId}/reopen`);
-            toast.success(res.data?.message || 'Shift reopened successfully!');
-            fetchActiveShift();
-            fetchRecords();
-            fetchStaffList();
-            fetchSummary();
-            notifyInventoryChange('shift_cancel');
-        } catch (err) {
-            console.error('Failed to reopen shift:', err);
-            toast.error(err.response?.data?.message || 'Failed to reopen shift');
-        } finally {
-            setActionInProgressShiftId(null);
-        }
+        setConfirmDialog({
+            title: 'Reopen Closed Shift',
+            message: confirmMsg,
+            confirmLabel: 'Yes, Reopen Shift',
+            tone: 'primary',
+            onConfirm: async () => {
+                setActionInProgressShiftId(shiftId);
+                try {
+                    const res = await api.post(`/cash-float/${shiftId}/reopen`);
+                    toast.success(res.data?.message || 'Shift reopened successfully!');
+                    fetchActiveShift();
+                    fetchRecords();
+                    fetchStaffList();
+                    fetchSummary();
+                    notifyInventoryChange('shift_cancel');
+                } catch (err) {
+                    console.error('Failed to reopen shift:', err);
+                    toast.error(err.response?.data?.message || 'Failed to reopen shift');
+                } finally {
+                    setActionInProgressShiftId(null);
+                }
+            }
+        });
     };
 
     // 7. MID-SHIFT CASH DROP (Safe Remittance)
@@ -615,7 +643,17 @@ export const CashFloat = () => {
         }
     };
 
-    // 8. ADMIN FORCE TIME-OUT & COUNT
+    // 8. ADMIN SHIFT END / FORCE TIME-OUT WITH REASON & COUNT
+    const openEndShiftModal = (staff, prefillExpected = true) => {
+        if (!isAdmin || !staff) return;
+        const expectedCash = Number(staff.active_cash_balance || staff.active_expected_cash || staff.active_starting_cash || 0);
+        setForceCloseShift(staff);
+        setForceCloseActual(prefillExpected ? expectedCash.toFixed(2) : '');
+        setForceCloseReason('Regular End of Day');
+        setForceCloseNotes('');
+        setShowForceCloseModal(true);
+    };
+
     const handleForceCloseSubmit = async (e) => {
         e.preventDefault();
         if (!forceCloseShift) return;
@@ -624,17 +662,23 @@ export const CashFloat = () => {
         if (!Number.isFinite(numActual) || numActual < 0) {
             return toast.error('Please enter valid physical cash counted');
         }
+        const details = forceCloseNotes.trim();
+        if (forceCloseReason === 'Other' && !details) {
+            return toast.error('Please specify the reason details before closing the shift.');
+        }
+        const formattedNote = `[Reason: ${forceCloseReason}]${details ? ` ${details}` : ''} (Ended by Admin @${user?.username || 'admin'})`;
 
         setSubmittingForceClose(true);
         try {
             const res = await api.post('/cash-float/close-shift', {
                 shift_id: shiftId,
                 actual_cash: numActual,
-                notes: forceCloseNotes.trim() || `Force time-out & counted by Admin ${user?.username}`
+                notes: formattedNote
             });
-            toast.success(res.data?.message || 'Shift force closed successfully!');
+            toast.success(res.data?.message || 'Shift closed and signed off successfully!');
             setShowForceCloseModal(false);
             setForceCloseActual('');
+            setForceCloseReason('Regular End of Day');
             setForceCloseNotes('');
             setForceCloseShift(null);
             setReconResultModal(res.data?.reconciliation || null);
@@ -663,7 +707,7 @@ export const CashFloat = () => {
                 starting_cash: Number(startingFloat),
                 notes: `Timed-In with ₱${Number(startingFloat).toLocaleString('en-US', { minimumFractionDigits: 2 })} float by Admin ${user?.username || 'admin'}`
             });
-            toast.success(res.data?.message || `🟢 Timed-In @${staff.username}! Register unlocked with ₱${Number(startingFloat).toLocaleString('en-US', { minimumFractionDigits: 2 })} float.`);
+            toast.success(res.data?.message || `Timed-In @${staff.username}! Register unlocked with ₱${Number(startingFloat).toLocaleString('en-US', { minimumFractionDigits: 2 })} float.`);
             fetchActiveShift();
             fetchRecords();
             fetchStaffList();
@@ -672,38 +716,6 @@ export const CashFloat = () => {
         } catch (err) {
             console.error('Failed to time in staff:', err);
             toast.error(err.response?.data?.message || 'Failed to time-in staff');
-        } finally {
-            setActionInProgressShiftId(null);
-        }
-    };
-
-    // 11. DIRECT 1-CLICK TIME-OUT (Instant close shift, record timestamp & lock POS)
-    const handleDirectTimeOut = async (staff) => {
-        if (!isAdmin) return;
-        const shiftId = staff.active_float_id || staff.id;
-        const staffName = staff.full_name || staff.username;
-        const currentDrawerCash = Number(staff.active_cash_balance || staff.active_expected_cash || staff.active_starting_cash || 0);
-        const salesCount = Number(staff.active_sales_count || 0);
-
-        const confirmMsg = `Clock Out & End Shift for @${staff.username} (${staffName})?\n\n• Recorded Closing Drawer Cash: ₱${currentDrawerCash.toLocaleString('en-US', { minimumFractionDigits: 2 })}\n• Shift Activity: ${salesCount} sale(s)\n• POS Terminal: Will be locked immediately.\n\nTime-out this staff member now?`;
-        if (!window.confirm(confirmMsg)) return;
-
-        setActionInProgressShiftId(shiftId);
-        try {
-            const res = await api.post('/cash-float/close-shift', {
-                shift_id: shiftId,
-                actual_cash: currentDrawerCash,
-                notes: `Direct 1-Click Time-Out by Admin ${user?.username || 'admin'}. Balanced closing cash: ₱${currentDrawerCash.toFixed(2)}`
-            });
-            toast.success(res.data?.message || `⏹ Timed-Out @${staff.username}. Shift completed & terminal locked.`);
-            fetchActiveShift();
-            fetchRecords();
-            fetchStaffList();
-            fetchSummary();
-            notifyInventoryChange('shift_cancel');
-        } catch (err) {
-            console.error('Failed to time out staff:', err);
-            toast.error(err.response?.data?.message || 'Failed to time out staff');
         } finally {
             setActionInProgressShiftId(null);
         }
@@ -851,9 +863,9 @@ export const CashFloat = () => {
                     <div style={{
                         borderRadius: '16px',
                         padding: '28px',
-                        border: '1.5px solid #10b981',
-                        backgroundColor: '#1a1f1b',
-                        boxShadow: '0 10px 30px rgba(0, 0, 0, 0.5)'
+                        border: '1.5px solid var(--primary)',
+                        backgroundColor: 'var(--surface)',
+                        boxShadow: 'var(--glass-shadow)'
                     }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' }}>
                             <div style={{
@@ -865,13 +877,13 @@ export const CashFloat = () => {
                                 alignItems: 'center',
                                 justifyContent: 'center'
                             }}>
-                                <Banknote size={24} color="#10b981" />
+                                <Banknote size={24} color="var(--text-success)" />
                             </div>
                             <div>
-                                <h2 style={{ margin: 0, fontSize: '1.3rem', fontWeight: 800, color: '#f4f4f5' }}>
+                                <h2 style={{ margin: 0, fontSize: '1.3rem', fontWeight: 800, color: 'var(--text-main)' }}>
                                     {isAdmin ? 'Open Cashier Shift / Assign Starting Float' : 'Open Shift (Starting Float Entry)'}
                                 </h2>
-                                <p style={{ margin: '3px 0 0 0', fontSize: '0.84rem', color: '#a1a1aa' }}>
+                                <p style={{ margin: '3px 0 0 0', fontSize: '0.84rem', color: 'var(--text-muted)' }}>
                                     Record the opening cash float (panukli in coins and small bills) loaded into the register drawer.
                                 </p>
                             </div>
@@ -881,7 +893,7 @@ export const CashFloat = () => {
                             {/* If Admin, allow selecting staff member */}
                             {isAdmin && staffList.length > 0 && (
                                 <div style={{ marginBottom: '16px' }}>
-                                    <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, color: '#f4f4f5', marginBottom: '6px' }}>
+                                    <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '6px' }}>
                                         Assign To Cashier / Staff:
                                     </label>
                                     <select
@@ -891,11 +903,10 @@ export const CashFloat = () => {
                                             width: '100%',
                                             padding: '10px 14px',
                                             fontSize: '0.88rem',
-                                            backgroundColor: '#272d28',
-                                            color: '#ffffff',
-                                            border: '1.5px solid #3f4a41',
+                                            backgroundColor: 'var(--input-bg)',
+                                            color: 'var(--input-color)',
+                                            border: '1.5px solid var(--input-border)',
                                             borderRadius: '8px',
-                                            outline: 'none',
                                             fontWeight: 600
                                         }}
                                     >
@@ -911,7 +922,7 @@ export const CashFloat = () => {
 
                             {/* Denomination Counter Toggle */}
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                                <label style={{ fontSize: '0.86rem', fontWeight: 700, color: '#f4f4f5' }}>
+                                <label style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--text-main)' }}>
                                     Starting Cash Fund:
                                 </label>
                                 <button
@@ -955,12 +966,10 @@ export const CashFloat = () => {
                                                 fontSize: '1.45rem',
                                                 fontWeight: 900,
                                                 fontFamily: 'monospace',
-                                                backgroundColor: '#0f172a',
-                                                color: '#10b981',
-                                                border: '2px solid #10b981',
-                                                borderRadius: '10px',
-                                                outline: 'none',
-                                                boxShadow: '0 0 12px rgba(16, 185, 129, 0.35)'
+                                                backgroundColor: 'var(--input-bg)',
+                                                color: 'var(--text-success)',
+                                                border: '2px solid var(--primary)',
+                                                borderRadius: '10px'
                                             }}
                                             placeholder="2000.00"
                                             value={openShiftForm.starting_cash}
@@ -984,10 +993,9 @@ export const CashFloat = () => {
                                                         borderRadius: '8px',
                                                         cursor: 'pointer',
                                                         transition: 'all 0.15s ease',
-                                                        backgroundColor: isSelected ? '#10b981' : '#1e293b',
-                                                        color: '#ffffff',
-                                                        border: isSelected ? '2px solid #34d399' : '1.5px solid #64748b',
-                                                        boxShadow: isSelected ? '0 2px 10px rgba(16, 185, 129, 0.55)' : 'none'
+                                                        backgroundColor: isSelected ? 'var(--btn-primary-bg)' : 'var(--btn-secondary-bg)',
+                                                        color: isSelected ? '#ffffff' : 'var(--btn-secondary-color)',
+                                                        border: isSelected ? '2px solid var(--primary)' : '1.5px solid var(--btn-secondary-border)'
                                                     }}
                                                 >
                                                     ₱{preset}
@@ -998,14 +1006,14 @@ export const CashFloat = () => {
                                 </div>
                             ) : (
                                 <div style={{
-                                    backgroundColor: '#242a25',
-                                    border: '1.5px solid #3f4a41',
+                                    backgroundColor: 'var(--surface-hover)',
+                                    border: '1.5px solid var(--border)',
                                     padding: '16px',
                                     borderRadius: '12px',
                                     marginBottom: '18px'
                                 }}>
-                                    <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#f4f4f5', marginBottom: '10px' }}>
-                                        Itemized Bill & Coin Count:
+                                    <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '10px' }}>
+                                        Itemized Bill &amp; Coin Count:
                                     </div>
                                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px', fontSize: '0.8rem' }}>
                                         {[
@@ -1020,7 +1028,7 @@ export const CashFloat = () => {
                                             { key: 'coins_1', label: '₱1 coin' }
                                         ].map(denom => (
                                             <div key={denom.key}>
-                                                <label style={{ display: 'block', marginBottom: '4px', color: '#d4d4d8', fontWeight: 600 }}>{denom.label}:</label>
+                                                <label style={{ display: 'block', marginBottom: '4px', color: 'var(--text-muted)', fontWeight: 600 }}>{denom.label}:</label>
                                                 <input
                                                     type="number"
                                                     min="0"
@@ -1030,9 +1038,9 @@ export const CashFloat = () => {
                                                         fontSize: '0.9rem',
                                                         fontWeight: 700,
                                                         textAlign: 'center',
-                                                        backgroundColor: '#1b201c',
-                                                        color: '#ffffff',
-                                                        border: '1px solid #455047',
+                                                        backgroundColor: 'var(--input-bg)',
+                                                        color: 'var(--input-color)',
+                                                        border: '1px solid var(--input-border)',
                                                         borderRadius: '6px'
                                                     }}
                                                     value={openShiftForm[denom.key] || 0}
@@ -1041,14 +1049,14 @@ export const CashFloat = () => {
                                             </div>
                                         ))}
                                     </div>
-                                    <div style={{ marginTop: '14px', paddingTop: '10px', borderTop: '1px solid #3f4a41', textAlign: 'right', fontWeight: 800, fontSize: '1rem', color: '#34d399' }}>
+                                    <div style={{ marginTop: '14px', paddingTop: '10px', borderTop: '1px solid var(--border)', textAlign: 'right', fontWeight: 800, fontSize: '1rem', color: 'var(--text-success)' }}>
                                         Computed Total: {formatCurrency(calculateDenomTotal(openShiftForm))}
                                     </div>
                                 </div>
                             )}
 
                             <div style={{ marginBottom: '22px' }}>
-                                <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, color: '#f4f4f5', marginBottom: '6px' }}>
+                                <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '6px' }}>
                                     Opening Shift Notes (Optional):
                                 </label>
                                 <input
@@ -1057,11 +1065,10 @@ export const CashFloat = () => {
                                         width: '100%',
                                         padding: '10px 14px',
                                         fontSize: '0.88rem',
-                                        backgroundColor: '#272d28',
-                                        color: '#ffffff',
-                                        border: '1.5px solid #3f4a41',
-                                        borderRadius: '8px',
-                                        outline: 'none'
+                                        backgroundColor: 'var(--input-bg)',
+                                        color: 'var(--input-color)',
+                                        border: '1.5px solid var(--input-border)',
+                                        borderRadius: '8px'
                                     }}
                                     placeholder="Morning register 1 opening; coins verified."
                                     value={openShiftForm.notes}
@@ -1231,7 +1238,7 @@ export const CashFloat = () => {
                                                                 {shortCode}
                                                             </span>
                                                             <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                                                                • {shift.staff_role ? shift.staff_role.charAt(0).toUpperCase() + shift.staff_role.slice(1) : 'Cashier'}
+                                                                • {formatRoleLabel(shift.staff_role)}
                                                             </span>
                                                         </div>
                                                     </td>
@@ -1249,11 +1256,11 @@ export const CashFloat = () => {
                                                                     <span style={{ color: 'var(--text-muted)' }}>{formatAuditDate(shift.completed_at || shift.returned_at)}</span>
                                                                 </div>
                                                             ) : isPendingRemit ? (
-                                                                <span style={{ color: '#f59e0b', fontWeight: 700, fontSize: '0.72rem' }}>
-                                                                    🟡 Remit Submitted ({formatAuditDate(shift.completed_at || shift.returned_at)})
+                                                                <span style={{ color: 'var(--warning-text)', fontWeight: 700, fontSize: '0.75rem' }}>
+                                                                    Remit Submitted ({formatAuditDate(shift.completed_at || shift.returned_at)})
                                                                 </span>
                                                             ) : (
-                                                                <span style={{ color: '#16a34a', fontWeight: 700, fontSize: '0.72rem' }}>🟢 Active On Duty</span>
+                                                                <span style={{ color: 'var(--text-success)', fontWeight: 700, fontSize: '0.75rem' }}>Active On Duty</span>
                                                             )}
                                                         </div>
                                                     </td>
@@ -1271,7 +1278,7 @@ export const CashFloat = () => {
                                                     {/* Col 4: Actual / Expected */}
                                                     <td style={{ padding: '8px 12px', textAlign: 'right' }}>
                                                         <div style={{ fontFamily: 'monospace', fontWeight: 700, fontSize: '0.86rem', color: (isClosed || isPendingRemit) && hasActualCount ? 'var(--text-main)' : 'var(--text-muted)' }}>
-                                                            {(!isClosed && !isPendingRemit) ? '— (Active)' : hasActualCount ? formatCurrency(actualCashNum) : '— (Pending)'}
+                                                            {(!isClosed && !isPendingRemit) ? 'Active (Open)' : hasActualCount ? formatCurrency(actualCashNum) : 'Pending'}
                                                         </div>
                                                         <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '2px', fontFamily: 'monospace' }}>
                                                             Exp: {formatCurrency(shift.expected_cash)}
@@ -1445,11 +1452,11 @@ export const CashFloat = () => {
                                     <span>{summaryStats.activeStaffName ? summaryStats.activeStaffName : 'No Active Shift'}</span>
                                     {summaryStats.activeCount > 0 ? (
                                         <span style={{ fontSize: '0.72rem', fontWeight: 800, padding: '2px 8px', borderRadius: '6px', background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
-                                            POS UNLOCKED 🟢
+                                            POS UNLOCKED
                                         </span>
                                     ) : (
                                         <span style={{ fontSize: '0.72rem', fontWeight: 800, padding: '2px 8px', borderRadius: '6px', background: 'rgba(239, 68, 68, 0.12)', color: '#ef4444', border: '1px solid rgba(239, 68, 68, 0.3)' }}>
-                                            POS LOCKED 🔒
+                                            POS LOCKED
                                         </span>
                                     )}
                                 </div>
@@ -1487,131 +1494,86 @@ export const CashFloat = () => {
                                 </div>
                             </div>
                             <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                                Float: <strong>{formatCurrency(summaryStats.totalStartingCash)}</strong> • Sales: <strong style={{ color: '#10b981' }}>+{formatCurrency(summaryStats.totalCashSales)}</strong> • Drops: <strong style={{ color: '#ef4444' }}>-{formatCurrency(summaryStats.totalCashDrops || 0)}</strong>
+                                Float: <strong>{formatCurrency(summaryStats.totalStartingCash)}</strong> • Sales: <strong style={{ color: 'var(--text-success)' }}>+{formatCurrency(summaryStats.totalCashSales)}</strong> • Drops: <strong style={{ color: '#ef4444' }}>-{formatCurrency(summaryStats.totalCashDrops || 0)}</strong>
                             </div>
                         </div>
 
                         {/* 3. Pending Remittances to Sign Off */}
-                        <div style={{
-                            background: 'var(--surface)',
-                            border: summaryStats.pendingSignOffCount > 0 ? '1.5px solid #f59e0b' : '1.5px solid var(--border)',
-                            borderRadius: '14px',
-                            padding: '18px 20px',
-                            boxSizing: 'border-box',
-                            boxShadow: 'var(--glass-shadow)',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            justifyContent: 'space-between',
-                            gap: '8px'
-                        }}>
-                            <div>
-                                <div style={{ fontSize: '0.74rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                                    Pending Remittances to Sign Off
-                                </div>
-                                <div style={{ fontSize: '1.8rem', fontWeight: 900, color: summaryStats.pendingSignOffCount > 0 ? '#f59e0b' : 'var(--text-muted)', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                    <span>{summaryStats.pendingSignOffCount || 0} Shift{summaryStats.pendingSignOffCount !== 1 ? 's' : ''}</span>
-                                    {summaryStats.pendingSignOffCount > 0 && (
-                                        <span style={{ fontSize: '0.72rem', fontWeight: 800, padding: '2px 8px', borderRadius: '6px', background: 'rgba(245, 158, 11, 0.15)', color: '#f59e0b', border: '1px solid rgba(245, 158, 11, 0.3)' }}>
-                                            ACTION NEEDED
-                                        </span>
+                        {(() => {
+                            const pendingCount = Number(summaryStats.pendingSignOffCount || 0);
+                            const pendingTotal = Number(summaryStats.pendingSignOffAmount || 0);
+                            const remitCount = Number(summaryStats.pendingRemitCount || 0);
+                            const pendingList = summaryStats.pendingShifts || [];
+                            const firstPending = pendingList[0] || null;
+                            const badgeText = remitCount > 0 ? 'DRAWER LOCKED' : 'UNSIGNED HISTORY';
+                            const singleCode = firstPending ? (firstPending.shift_code || `SHIFT-${firstPending.id}`) : '';
+                            const singleAmt = firstPending ? Number(firstPending.actual_cash ?? firstPending.expected_cash ?? 0) : pendingTotal;
+
+                            return (
+                                <div style={{
+                                    background: 'var(--surface)',
+                                    border: pendingCount > 0 ? '1.5px solid var(--warning-border)' : '1.5px solid var(--border)',
+                                    borderRadius: '14px',
+                                    padding: '18px 20px',
+                                    boxSizing: 'border-box',
+                                    boxShadow: 'var(--glass-shadow)',
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    justifyContent: 'space-between',
+                                    gap: '8px'
+                                }}>
+                                    <div>
+                                        <div style={{ fontSize: '0.74rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                                            Pending Remittances to Sign Off
+                                        </div>
+                                        <div style={{ fontSize: '1.8rem', fontWeight: 900, color: pendingCount > 0 ? 'var(--warning-text)' : 'var(--text-muted)', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                            <span>{pendingCount} Shift{pendingCount !== 1 ? 's' : ''}</span>
+                                            {pendingCount > 0 && (
+                                                <span style={{ fontSize: '0.72rem', fontWeight: 800, padding: '2px 8px', borderRadius: '6px', background: 'var(--warning-bg)', color: 'var(--warning-text)', border: '1px solid var(--warning-border)' }}>
+                                                    {badgeText}
+                                                </span>
+                                            )}
+                                        </div>
+                                    </div>
+                                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                                        {pendingCount === 0
+                                            ? 'All closed shifts have been verified and signed off.'
+                                            : pendingCount === 1 && firstPending
+                                                ? `${singleCode} (@${firstPending.staff_username}) - ${formatCurrency(singleAmt)} waiting for owner verification.`
+                                                : remitCount > 0
+                                                    ? `${remitCount} active shift locking drawer plus ${pendingCount - remitCount} earlier unsigned shifts (total ${formatCurrency(pendingTotal)}).`
+                                                    : `Drawer is unlocked. ${pendingCount} earlier completed shifts (total ${formatCurrency(pendingTotal)}) still need owner verification.`}
+                                    </div>
+                                    {pendingCount > 0 && (
+                                        <div style={{ marginTop: '8px' }}>
+                                            <button
+                                                type="button"
+                                                onClick={handleOpenPendingRemittances}
+                                                className="btn-primary"
+                                                style={{
+                                                    padding: '6px 14px',
+                                                    fontSize: '0.78rem',
+                                                    fontWeight: 800,
+                                                    display: 'inline-flex',
+                                                    alignItems: 'center',
+                                                    gap: '6px',
+                                                    cursor: 'pointer'
+                                                }}
+                                                title={pendingCount === 1 ? 'Review and sign off this pending shift remittance' : 'Review pending shift remittances individually'}
+                                            >
+                                                <Check size={14} aria-hidden="true" />{' '}
+                                                {pendingCount === 1 && firstPending
+                                                    ? `Review & Sign Off ${singleCode} (${formatCurrency(singleAmt)})`
+                                                    : `Review Pending Shifts (${pendingCount})`}
+                                            </button>
+                                        </div>
                                     )}
                                 </div>
-                            </div>
-                            <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                                {summaryStats.pendingSignOffCount > 0
-                                    ? `Total: ${formatCurrency(summaryStats.pendingSignOffAmount || 0)} physical cash waiting for owner verification.`
-                                    : 'All closed shifts have been verified and signed off.'}
-                            </div>
-                            {summaryStats.pendingSignOffCount > 0 && (
-                                <div style={{ marginTop: '8px' }}>
-                                    <button
-                                        type="button"
-                                        onClick={handleQuickSignOffPending}
-                                        disabled={isQuickSigningOff}
-                                        className="btn-primary"
-                                        style={{
-                                            padding: '6px 14px',
-                                            fontSize: '0.78rem',
-                                            fontWeight: 800,
-                                            background: '#059669',
-                                            borderColor: '#059669',
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            gap: '6px',
-                                            cursor: 'pointer',
-                                            boxShadow: '0 2px 8px rgba(5, 150, 105, 0.35)'
-                                        }}
-                                        title="Verify and approve the pending shift remittance to immediately unlock the cash drawer"
-                                    >
-                                        <Check size={14} /> {isQuickSigningOff ? 'Signing Off...' : `Sign Off & Verify Remittance (${formatCurrency(summaryStats.pendingSignOffAmount || 0)})`}
-                                    </button>
-                                </div>
-                            )}
-                        </div>
+                            );
+                        })()}
                     </div>
 
-                    {/* Pending Remittances Alert Banner (Unmissable verification prompt for Owner) */}
-                    {summaryStats.pendingSignOffCount > 0 && (
-                        <div style={{
-                            background: 'rgba(245, 158, 11, 0.12)',
-                            border: '1.5px solid #f59e0b',
-                            borderRadius: '12px',
-                            padding: '14px 18px',
-                            marginBottom: '16px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            flexWrap: 'wrap',
-                            gap: '12px',
-                            boxShadow: '0 4px 16px rgba(245, 158, 11, 0.15)'
-                        }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                                <div style={{
-                                    width: '38px',
-                                    height: '38px',
-                                    borderRadius: '8px',
-                                    background: 'rgba(245, 158, 11, 0.25)',
-                                    color: '#f59e0b',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    flexShrink: 0
-                                }}>
-                                    <Clock size={20} />
-                                </div>
-                                <div>
-                                    <div style={{ fontWeight: 800, fontSize: '0.90rem', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                        <span>{summaryStats.pendingSignOffCount} Shift Remittance{summaryStats.pendingSignOffCount > 1 ? 's' : ''} Awaiting Owner Verification</span>
-                                        <span style={{ fontSize: '0.68rem', background: '#f59e0b', color: '#000', padding: '1px 6px', borderRadius: '4px', fontWeight: 800 }}>
-                                            ACTION NEEDED
-                                        </span>
-                                    </div>
-                                    <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                                        Physical cash waiting: <strong style={{ color: '#f59e0b' }}>{formatCurrency(summaryStats.pendingSignOffAmount || 0)}</strong>. Cashier submitted preliminary blind count. Verify and sign off to complete shift and unlock drawer.
-                                    </div>
-                                </div>
-                            </div>
-                            <button
-                                type="button"
-                                onClick={handleQuickSignOffPending}
-                                disabled={isQuickSigningOff}
-                                className="btn-primary"
-                                style={{
-                                    padding: '7px 16px',
-                                    fontSize: '0.80rem',
-                                    fontWeight: 800,
-                                    background: '#059669',
-                                    borderColor: '#059669',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '6px',
-                                    cursor: 'pointer'
-                                }}
-                            >
-                                <Check size={15} /> {isQuickSigningOff ? 'Signing Off...' : `Sign Off & Unlock Drawer (${formatCurrency(summaryStats.pendingSignOffAmount || 0)})`}
-                            </button>
-                        </div>
-                    )}
+                    {/* Active Shift Banner or Assigned Overview */}
 
                     {/* 6-Column Control Table */}
                     {(() => {
@@ -1731,44 +1693,46 @@ export const CashFloat = () => {
                                         </div>
 
                                         <form onSubmit={handleOpenShiftSubmit}>
-                                            {/* Previous shift pending remittance alert */}
-                                            {isAdmin && summaryStats.pendingSignOffCount > 0 && (
-                                                <div style={{
-                                                    background: 'rgba(245, 158, 11, 0.12)',
-                                                    border: '1px solid #f59e0b',
-                                                    borderRadius: '8px',
-                                                    padding: '10px 14px',
-                                                    marginBottom: '16px',
-                                                    display: 'flex',
-                                                    alignItems: 'center',
-                                                    justifyContent: 'space-between',
-                                                    gap: '10px'
-                                                }}>
-                                                    <div style={{ fontSize: '0.78rem', color: '#f59e0b', fontWeight: 600 }}>
-                                                        ⚠️ {summaryStats.pendingSignOffCount} shift remittance is awaiting sign-off ({formatCurrency(summaryStats.pendingSignOffAmount || 0)}). It will be verified and completed automatically when you open this shift.
+                                            {/* Active drawer-locking pending remittance alert */}
+                                            {isAdmin && (summaryStats.pendingRemitCount || 0) > 0 && (() => {
+                                                const blockingShift = (summaryStats.pendingShifts || []).find(s => s.status === 'PENDING_REMIT');
+                                                const blockingAmt = blockingShift ? Number(blockingShift.actual_cash ?? blockingShift.expected_cash ?? 0) : Number(summaryStats.pendingRemitAmount || 0);
+                                                return (
+                                                    <div style={{
+                                                        background: 'var(--warning-bg)',
+                                                        border: '1px solid var(--warning-border)',
+                                                        borderRadius: '8px',
+                                                        padding: '10px 14px',
+                                                        marginBottom: '16px',
+                                                        display: 'flex',
+                                                        alignItems: 'center',
+                                                        justifyContent: 'space-between',
+                                                        flexWrap: 'wrap',
+                                                        gap: '10px'
+                                                    }}>
+                                                        <div style={{ fontSize: '0.78rem', color: 'var(--warning-text)', fontWeight: 600 }}>
+                                                            {blockingShift
+                                                                ? `${blockingShift.shift_code || `SHIFT-${blockingShift.id}`} (@${blockingShift.staff_username}) is awaiting sign-off (${formatCurrency(blockingAmt)}). Opening this shift will verify and complete it automatically.`
+                                                                : `A closed shift remittance (${formatCurrency(blockingAmt)}) is awaiting sign-off. It will be verified and completed automatically when you open this shift.`}
+                                                        </div>
+                                                        {blockingShift && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleOpenSignOffModal(blockingShift)}
+                                                                className="btn-primary"
+                                                                style={{
+                                                                    padding: '6px 12px',
+                                                                    fontSize: '0.75rem',
+                                                                    fontWeight: 800,
+                                                                    whiteSpace: 'nowrap'
+                                                                }}
+                                                            >
+                                                                Review &amp; Sign Off
+                                                            </button>
+                                                        )}
                                                     </div>
-                                                    <button
-                                                        type="button"
-                                                        onClick={async () => {
-                                                            await handleQuickSignOffPending();
-                                                        }}
-                                                        disabled={isQuickSigningOff}
-                                                        style={{
-                                                            background: '#059669',
-                                                            color: '#fff',
-                                                            border: 'none',
-                                                            borderRadius: '6px',
-                                                            padding: '5px 10px',
-                                                            fontSize: '0.74rem',
-                                                            fontWeight: 800,
-                                                            cursor: 'pointer',
-                                                            whiteSpace: 'nowrap'
-                                                        }}
-                                                    >
-                                                        {isQuickSigningOff ? 'Signing Off...' : 'Sign Off Now'}
-                                                    </button>
-                                                </div>
-                                            )}
+                                                );
+                                            })()}
 
                                             {/* If Admin, allow selecting staff member */}
                                             {isAdmin && staffList.length > 0 && (
@@ -1788,11 +1752,10 @@ export const CashFloat = () => {
                                                             width: '100%',
                                                             padding: '10px 14px',
                                                             fontSize: '0.88rem',
-                                                            backgroundColor: 'var(--surface-active, #272d28)',
-                                                            color: '#ffffff',
-                                                            border: '1.5px solid var(--border, #3f4a41)',
+                                                            backgroundColor: 'var(--input-bg)',
+                                                            color: 'var(--input-color)',
+                                                            border: '1.5px solid var(--input-border)',
                                                             borderRadius: '8px',
-                                                            outline: 'none',
                                                             fontWeight: 600
                                                         }}
                                                     >
@@ -1852,12 +1815,10 @@ export const CashFloat = () => {
                                                                 fontSize: '1.4rem',
                                                                 fontWeight: 900,
                                                                 fontFamily: 'monospace',
-                                                                backgroundColor: '#0f172a',
-                                                                color: '#10b981',
-                                                                border: '2px solid #10b981',
-                                                                borderRadius: '10px',
-                                                                outline: 'none',
-                                                                boxShadow: '0 0 12px rgba(16, 185, 129, 0.35)'
+                                                                backgroundColor: 'var(--input-bg)',
+                                                                color: 'var(--text-success)',
+                                                                border: '2px solid var(--primary)',
+                                                                borderRadius: '10px'
                                                             }}
                                                             placeholder="2000.00"
                                                             value={openShiftForm.starting_cash}
@@ -1901,8 +1862,8 @@ export const CashFloat = () => {
                                                     borderRadius: '12px',
                                                     marginBottom: '16px'
                                                 }}>
-                                                    <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-main, #f4f4f5)', marginBottom: '8px' }}>
-                                                        Itemized Bill & Coin Count:
+                                                    <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '8px' }}>
+                                                        Itemized Bill &amp; Coin Count:
                                                     </div>
                                                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', fontSize: '0.78rem' }}>
                                                         {[
@@ -1917,7 +1878,7 @@ export const CashFloat = () => {
                                                             { key: 'coins_1', label: '₱1 coin' }
                                                         ].map(denom => (
                                                             <div key={denom.key}>
-                                                                <label style={{ display: 'block', marginBottom: '3px', color: '#d4d4d8', fontWeight: 600 }}>{denom.label}:</label>
+                                                                <label style={{ display: 'block', marginBottom: '3px', color: 'var(--text-muted)', fontWeight: 600 }}>{denom.label}:</label>
                                                                 <input
                                                                     type="number"
                                                                     min="0"
@@ -1927,9 +1888,9 @@ export const CashFloat = () => {
                                                                         fontSize: '0.88rem',
                                                                         fontWeight: 700,
                                                                         textAlign: 'center',
-                                                                        backgroundColor: '#1b201c',
-                                                                        color: '#ffffff',
-                                                                        border: '1px solid #455047',
+                                                                        backgroundColor: 'var(--input-bg)',
+                                                                        color: 'var(--input-color)',
+                                                                        border: '1px solid var(--input-border)',
                                                                         borderRadius: '6px'
                                                                     }}
                                                                     value={openShiftForm[denom.key] || 0}
@@ -1938,14 +1899,14 @@ export const CashFloat = () => {
                                                             </div>
                                                         ))}
                                                     </div>
-                                                    <div style={{ marginTop: '12px', paddingTop: '8px', borderTop: '1px solid var(--border, #3f4a41)', textAlign: 'right', fontWeight: 800, fontSize: '0.94rem', color: '#34d399' }}>
+                                                    <div style={{ marginTop: '12px', paddingTop: '8px', borderTop: '1px solid var(--border)', textAlign: 'right', fontWeight: 800, fontSize: '0.94rem', color: 'var(--text-success)' }}>
                                                         Computed Total: {formatCurrency(calculateDenomTotal(openShiftForm))}
                                                     </div>
                                                 </div>
                                             )}
 
                                             <div style={{ marginBottom: '20px' }}>
-                                                <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-main, #f4f4f5)', marginBottom: '6px' }}>
+                                                <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '6px' }}>
                                                     Opening Shift Notes (Optional):
                                                 </label>
                                                 <input
@@ -1954,11 +1915,10 @@ export const CashFloat = () => {
                                                         width: '100%',
                                                         padding: '9px 12px',
                                                         fontSize: '0.86rem',
-                                                        backgroundColor: 'var(--surface-active, #272d28)',
-                                                        color: '#ffffff',
-                                                        border: '1.5px solid var(--border, #3f4a41)',
-                                                        borderRadius: '8px',
-                                                        outline: 'none'
+                                                        backgroundColor: 'var(--input-bg)',
+                                                        color: 'var(--input-color)',
+                                                        border: '1.5px solid var(--input-border)',
+                                                        borderRadius: '8px'
                                                     }}
                                                     placeholder="e.g. Standard morning float assigned; coins verified."
                                                     value={openShiftForm.notes}
@@ -2047,7 +2007,7 @@ export const CashFloat = () => {
                                                                 <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
                                                                     <span>@{s.username}</span>
                                                                     <span style={{ fontSize: '0.68rem', background: 'var(--surface-hover)', padding: '1px 6px', borderRadius: '4px', fontWeight: 600, color: 'var(--text-muted)' }}>
-                                                                        Cashier
+                                                                        {formatRoleLabel(s.role)}
                                                                     </span>
                                                                 </div>
                                                             </td>
@@ -2057,7 +2017,7 @@ export const CashFloat = () => {
                                                                 {status === 'ACTIVE' ? (
                                                                     <div>
                                                                         <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#16a34a', background: 'rgba(22, 163, 74, 0.12)', border: '1px solid rgba(22, 163, 74, 0.3)', padding: '3px 8px', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                                                                            🟢 On-Shift (Selling)
+                                                                            On-Shift (Selling)
                                                                         </span>
                                                                         <div style={{ fontSize: '0.72rem', fontFamily: 'monospace', color: 'var(--text-muted)', marginTop: '3px' }}>
                                                                             {s.active_shift_code || `SHIFT-${s.active_float_id}`}
@@ -2066,7 +2026,7 @@ export const CashFloat = () => {
                                                                 ) : status === 'PENDING_REMIT' ? (
                                                                     <div>
                                                                         <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#f59e0b', background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.3)', padding: '3px 8px', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                                                                            🟡 Pending Remittance
+                                                                            Pending Remittance
                                                                         </span>
                                                                         <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '3px' }}>
                                                                             Waiting Sign-Off
@@ -2075,7 +2035,7 @@ export const CashFloat = () => {
                                                                 ) : (
                                                                     <div>
                                                                         <span style={{ fontSize: '0.74rem', fontWeight: 600, color: 'var(--text-muted)', background: 'var(--surface-hover)', padding: '3px 8px', borderRadius: '6px' }}>
-                                                                            ⚪ Off-Shift
+                                                                            Off-Shift
                                                                         </span>
                                                                         <div style={{ fontSize: '0.70rem', color: '#ef4444', marginTop: '2px' }}>
                                                                             Terminal Locked
@@ -2097,7 +2057,7 @@ export const CashFloat = () => {
                                                                         <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
                                                                             <div style={{ fontSize: '0.78rem' }}>
                                                                                 <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-                                                                                    <span style={{ color: '#16a34a', fontWeight: 800 }}>🟢 IN:</span>
+                                                                                    <span style={{ color: 'var(--text-success)', fontWeight: 800 }}>IN:</span>
                                                                                     <strong>{formatAuditDate(s.active_float_assigned_at)}</strong>
                                                                                 </div>
                                                                                 <div style={{ display: 'flex', alignItems: 'center', gap: '5px', marginTop: '3px', fontSize: '0.74rem' }}>
@@ -2107,7 +2067,24 @@ export const CashFloat = () => {
                                                                                     </strong>
                                                                                 </div>
                                                                             </div>
-                                                                            {isOvertime ? (
+                                                                            {hrs >= 24 ? (
+                                                                                <span style={{
+                                                                                    marginTop: '3px',
+                                                                                    padding: '2px 7px',
+                                                                                    borderRadius: '4px',
+                                                                                    fontSize: '0.68rem',
+                                                                                    fontWeight: 800,
+                                                                                    background: 'rgba(239, 68, 68, 0.16)',
+                                                                                    color: '#ef4444',
+                                                                                    border: '1px solid rgba(239, 68, 68, 0.4)',
+                                                                                    width: 'fit-content',
+                                                                                    display: 'inline-flex',
+                                                                                    alignItems: 'center',
+                                                                                    gap: '4px'
+                                                                                }}>
+                                                                                    Stale Shift ({hrs}h open), Remit Required
+                                                                                </span>
+                                                                            ) : isOvertime ? (
                                                                                 <span style={{
                                                                                     marginTop: '3px',
                                                                                     padding: '2px 7px',
@@ -2125,7 +2102,7 @@ export const CashFloat = () => {
                                                                                     ⏱️ Overtime / Remit Due
                                                                                 </span>
                                                                             ) : (
-                                                                                <span style={{ fontSize: '0.70rem', color: '#10b981', fontWeight: 700, marginTop: '2px' }}>
+                                                                                <span style={{ fontSize: '0.70rem', color: 'var(--text-success)', fontWeight: 700, marginTop: '2px' }}>
                                                                                     ● Active on Register
                                                                                 </span>
                                                                             )}
@@ -2165,7 +2142,7 @@ export const CashFloat = () => {
                                                                                 <div><span>Last Out:</span> <strong>{s.last_shift_completed_at ? formatAuditDate(s.last_shift_completed_at) : 'Ended'}</strong></div>
                                                                             </div>
                                                                         ) : (
-                                                                            <span style={{ fontSize: '0.80rem', color: 'var(--text-muted)' }}>—</span>
+                                                                            <span style={{ fontSize: '0.80rem', color: 'var(--text-muted)' }}>-</span>
                                                                         )}
                                                                     </div>
                                                                 )}
@@ -2201,7 +2178,7 @@ export const CashFloat = () => {
                                                                         </div>
                                                                     </div>
                                                                 ) : (
-                                                                    <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>—</span>
+                                                                    <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>-</span>
                                                                 )}
                                                             </td>
 
@@ -2217,7 +2194,7 @@ export const CashFloat = () => {
                                                                         </div>
                                                                     </div>
                                                                 ) : (
-                                                                    <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>—</span>
+                                                                    <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>-</span>
                                                                 )}
                                                             </td>
 
@@ -2310,10 +2287,10 @@ export const CashFloat = () => {
 
                                                                             <button
                                                                                 type="button"
-                                                                                onClick={() => handleDirectTimeOut(s)}
+                                                                                onClick={() => openEndShiftModal(s, true)}
                                                                                 disabled={isActionBusy}
                                                                                 style={{ padding: '5px 12px', fontSize: '0.74rem', fontWeight: 800, background: '#dc2626', color: '#fff', border: 'none', borderRadius: '6px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                                                                                title="Time-out cashier and end shift"
+                                                                                title="Time-out cashier, record shift-end reason, and close shift"
                                                                             >
                                                                                 <Square size={13} fill="#fff" /> Time-Out &amp; Close
                                                                             </button>
@@ -2325,10 +2302,10 @@ export const CashFloat = () => {
                                                                         <>
                                                                             <button
                                                                                 type="button"
-                                                                                onClick={() => handleDirectTimeOut(s)}
+                                                                                onClick={() => openEndShiftModal(s, true)}
                                                                                 disabled={isActionBusy}
                                                                                 style={{ padding: '5px 12px', fontSize: '0.74rem', fontWeight: 800, background: '#dc2626', color: '#fff', border: 'none', borderRadius: '6px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                                                                                title="Time-out cashier and end shift with recorded drawer balance"
+                                                                                title="Time-out cashier, record shift-end reason, and close shift"
                                                                             >
                                                                                 <Square size={13} fill="#fff" /> Time-Out &amp; Close
                                                                             </button>
@@ -2349,15 +2326,10 @@ export const CashFloat = () => {
 
                                                                             <button
                                                                                 type="button"
-                                                                                onClick={() => {
-                                                                                    setForceCloseShift(s);
-                                                                                    setForceCloseActual('');
-                                                                                    setForceCloseNotes('');
-                                                                                    setShowForceCloseModal(true);
-                                                                                }}
+                                                                                onClick={() => openEndShiftModal(s, false)}
                                                                                 className="btn-secondary"
                                                                                 style={{ padding: '5px 8px', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
-                                                                                title="Enter physical bill count and audit breakdown"
+                                                                                title="Enter physical bill count, shift-end reason, and audit breakdown"
                                                                             >
                                                                                 <Lock size={12} /> Detailed Count...
                                                                             </button>
@@ -2383,7 +2355,7 @@ export const CashFloat = () => {
                                                                                     }}
                                                                                     title={`Requested at ${formatAuditDate(s.active_reopen_requested_at)}`}
                                                                                 >
-                                                                                    🔔 Reopen Requested: {s.active_reopen_reason || 'Walk-in customer arrived'}
+                                                                                    Reopen Requested: {s.active_reopen_reason || 'Walk-in customer arrived'}
                                                                                 </span>
                                                                             )}
                                                                             <button
@@ -2504,12 +2476,10 @@ export const CashFloat = () => {
                                                                                                 fontSize: '1.25rem',
                                                                                                 fontWeight: 900,
                                                                                                 fontFamily: 'monospace',
-                                                                                                backgroundColor: '#0f172a',
-                                                                                                color: '#10b981',
-                                                                                                border: '2px solid #10b981',
-                                                                                                borderRadius: '8px',
-                                                                                                outline: 'none',
-                                                                                                boxShadow: '0 0 10px rgba(16, 185, 129, 0.25)'
+                                                                                                backgroundColor: 'var(--input-bg)',
+                                                                                                color: 'var(--text-success)',
+                                                                                                border: '2px solid var(--primary)',
+                                                                                                borderRadius: '8px'
                                                                                             }}
                                                                                             placeholder="2000.00"
                                                                                             value={openShiftForm.starting_cash}
@@ -2533,9 +2503,9 @@ export const CashFloat = () => {
                                                                                                         borderRadius: '6px',
                                                                                                         cursor: 'pointer',
                                                                                                         transition: 'all 0.15s ease',
-                                                                                                        backgroundColor: isSelected ? '#10b981' : '#1e293b',
-                                                                                                        color: '#ffffff',
-                                                                                                        border: isSelected ? '1.5px solid #34d399' : '1px solid #64748b'
+                                                                                                        backgroundColor: isSelected ? 'var(--btn-primary-bg)' : 'var(--btn-secondary-bg)',
+                                                                                                        color: isSelected ? '#ffffff' : 'var(--btn-secondary-color)',
+                                                                                                        border: isSelected ? '1.5px solid var(--primary)' : '1px solid var(--btn-secondary-border)'
                                                                                                     }}
                                                                                                 >
                                                                                                     ₱{preset}
@@ -2546,14 +2516,14 @@ export const CashFloat = () => {
                                                                                 </div>
                                                                             ) : (
                                                                                 <div style={{
-                                                                                    backgroundColor: 'var(--surface-active, #242a25)',
-                                                                                    border: '1.5px solid var(--border, #3f4a41)',
+                                                                                    backgroundColor: 'var(--surface-hover)',
+                                                                                    border: '1.5px solid var(--border)',
                                                                                     padding: '12px',
                                                                                     borderRadius: '10px',
                                                                                     marginBottom: '14px'
                                                                                 }}>
-                                                                                    <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-main, #f4f4f5)', marginBottom: '8px' }}>
-                                                                                        Itemized Bill & Coin Count:
+                                                                                    <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '8px' }}>
+                                                                                        Itemized Bill &amp; Coin Count:
                                                                                     </div>
                                                                                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', fontSize: '0.76rem' }}>
                                                                                         {[
@@ -2568,7 +2538,7 @@ export const CashFloat = () => {
                                                                                             { key: 'coins_1', label: '₱1 coin' }
                                                                                         ].map(denom => (
                                                                                             <div key={denom.key}>
-                                                                                                <label style={{ display: 'block', marginBottom: '2px', color: '#d4d4d8', fontWeight: 600 }}>{denom.label}:</label>
+                                                                                                <label style={{ display: 'block', marginBottom: '2px', color: 'var(--text-muted)', fontWeight: 600 }}>{denom.label}:</label>
                                                                                                 <input
                                                                                                     type="number"
                                                                                                     min="0"
@@ -2578,9 +2548,9 @@ export const CashFloat = () => {
                                                                                                         fontSize: '0.84rem',
                                                                                                         fontWeight: 700,
                                                                                                         textAlign: 'center',
-                                                                                                        backgroundColor: '#1b201c',
-                                                                                                        color: '#ffffff',
-                                                                                                        border: '1px solid #455047',
+                                                                                                        backgroundColor: 'var(--input-bg)',
+                                                                                                        color: 'var(--input-color)',
+                                                                                                        border: '1px solid var(--input-border)',
                                                                                                         borderRadius: '5px'
                                                                                                     }}
                                                                                                     value={openShiftForm[denom.key] || 0}
@@ -2589,7 +2559,7 @@ export const CashFloat = () => {
                                                                                             </div>
                                                                                         ))}
                                                                                     </div>
-                                                                                    <div style={{ marginTop: '10px', paddingTop: '6px', borderTop: '1px solid var(--border, #3f4a41)', textAlign: 'right', fontWeight: 800, fontSize: '0.9rem', color: '#34d399' }}>
+                                                                                    <div style={{ marginTop: '10px', paddingTop: '6px', borderTop: '1px solid var(--border)', textAlign: 'right', fontWeight: 800, fontSize: '0.9rem', color: 'var(--text-success)' }}>
                                                                                         Computed Total: {formatCurrency(calculateDenomTotal(openShiftForm))}
                                                                                     </div>
                                                                                 </div>
@@ -2602,11 +2572,10 @@ export const CashFloat = () => {
                                                                                         width: '100%',
                                                                                         padding: '8px 12px',
                                                                                         fontSize: '0.82rem',
-                                                                                        backgroundColor: 'var(--surface-active, #272d28)',
-                                                                                        color: '#ffffff',
-                                                                                        border: '1px solid var(--border, #3f4a41)',
-                                                                                        borderRadius: '6px',
-                                                                                        outline: 'none'
+                                                                                        backgroundColor: 'var(--input-bg)',
+                                                                                        color: 'var(--input-color)',
+                                                                                        border: '1px solid var(--input-border)',
+                                                                                        borderRadius: '6px'
                                                                                     }}
                                                                                     placeholder="Opening Shift Notes (Optional) e.g. Morning float verified"
                                                                                     value={openShiftForm.notes}
@@ -2778,6 +2747,9 @@ export const CashFloat = () => {
                                             <Lock size={14} /> Submit Remit to Admin
                                         </button>
                                     </div>
+                                    <div style={{ width: '100%', fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '6px' }}>
+                                        Leaving early or family emergency? Call the Admin (Owner) to end your shift and log the reason.
+                                    </div>
                                 </div>
 
                                 {/* My Mid-Shift Remits & Cash Activity */}
@@ -2876,7 +2848,7 @@ export const CashFloat = () => {
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#fbbf24', fontSize: '0.82rem', fontWeight: 700 }}>
                                             <Clock size={16} />
                                             <span>
-                                                Reopen Request Sent to Admin • Waiting for Approval ({pendingRemitShift.reopen_reason || 'Walk-in customer arrived'}) — {formatAuditDate(pendingRemitShift.reopen_requested_at)}
+                                                Reopen Request Sent to Admin • Waiting for Approval ({pendingRemitShift.reopen_reason || 'Walk-in customer arrived'}) - {formatAuditDate(pendingRemitShift.reopen_requested_at)}
                                             </span>
                                         </div>
                                     ) : (
@@ -3241,9 +3213,9 @@ export const CashFloat = () => {
                                 padding: '3px 10px',
                                 borderRadius: '12px',
                                 background: reconResultModal.variance === 0 ? 'rgba(22, 163, 74, 0.15)' : (reconResultModal.variance < 0 ? 'rgba(239, 68, 68, 0.15)' : 'rgba(245, 158, 11, 0.15)'),
-                                color: reconResultModal.variance === 0 ? '#16a34a' : (reconResultModal.variance < 0 ? '#ef4444' : '#f59e0b')
+                                color: reconResultModal.variance === 0 ? 'var(--text-success)' : (reconResultModal.variance < 0 ? 'var(--danger)' : 'var(--warning-text)')
                             }}>
-                                {reconResultModal.variance === 0 ? '🟢 EXACT MATCH (₱0.00)' : (reconResultModal.variance < 0 ? `🔴 SHORTAGE OF ${formatCurrency(Math.abs(reconResultModal.variance))}` : `🟡 OVERAGE OF +${formatCurrency(reconResultModal.variance)}`)}
+                                {reconResultModal.variance === 0 ? 'EXACT MATCH (₱0.00)' : (reconResultModal.variance < 0 ? `SHORTAGE OF ${formatCurrency(Math.abs(reconResultModal.variance))}` : `OVERAGE OF +${formatCurrency(reconResultModal.variance)}`)}
                             </span>
                         </div>
 
@@ -3524,35 +3496,40 @@ export const CashFloat = () => {
                 </div>
             )}
 
-            {/* ============================================================ */}
-            {/* MODAL: ADMIN FORCE TIME-OUT & BLIND COUNT                   */}
-            {/* ============================================================ */}
+            {/* MODAL: ADMIN END SHIFT & TIME-OUT CASHIER */}
             {showForceCloseModal && forceCloseShift && (
-                <div style={{
-                    position: 'fixed',
-                    top: 0, left: 0, right: 0, bottom: 0,
-                    background: 'rgba(0, 0, 0, 0.75)',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    zIndex: 99999, padding: '20px',
-                    overflowY: 'auto'
-                }}>
-                    <div className="glass-panel" style={{ width: '100%', maxWidth: '440px', borderRadius: '14px', padding: '24px', position: 'relative' }}>
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="End Shift and Time-Out Cashier"
+                    onClick={(e) => { if (e.target === e.currentTarget && !submittingForceClose) setShowForceCloseModal(false); }}
+                    style={{
+                        position: 'fixed',
+                        top: 0, left: 0, right: 0, bottom: 0,
+                        background: 'rgba(0, 0, 0, 0.75)',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        zIndex: 99999, padding: '20px',
+                        overflowY: 'auto'
+                    }}
+                >
+                    <div className="glass-panel" style={{ width: '100%', maxWidth: '460px', borderRadius: '14px', padding: '24px', position: 'relative' }}>
                         <button
                             type="button"
                             onClick={() => setShowForceCloseModal(false)}
-                            style={{ position: 'absolute', right: '16px', top: '16px', background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
+                            aria-label="Close end shift modal"
+                            style={{ position: 'absolute', right: '14px', top: '14px', width: '44px', height: '44px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
                         >
-                            <X size={20} />
+                            <X size={20} aria-hidden="true" />
                         </button>
 
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
-                            <Lock size={22} color="#dc2626" />
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px', paddingRight: '40px' }}>
+                            <Lock size={22} color="#dc2626" aria-hidden="true" />
                             <h2 style={{ margin: 0, fontSize: '1.18rem', fontWeight: 800 }}>
-                                Admin Force Time-Out &amp; Close Shift
+                                End Shift &amp; Time-Out Cashier
                             </h2>
                         </div>
                         <p style={{ margin: '0 0 16px 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                            Clock out <strong style={{ color: 'var(--text-main)' }}>@{forceCloseShift.username || forceCloseShift.staff_username}</strong> and count physical drawer cash. Their POS terminal will lock immediately.
+                            Clock out <strong style={{ color: 'var(--text-main)' }}>@{forceCloseShift.username || forceCloseShift.staff_username}</strong>, record why the shift is ending (e.g. family emergency or end of day), and confirm physical cash in the drawer. Their POS terminal will lock immediately.
                         </p>
 
                         <form onSubmit={handleForceCloseSubmit}>
@@ -3560,16 +3537,38 @@ export const CashFloat = () => {
                                 <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
                                     Expected Physical Cash in Register:
                                 </div>
-                                <div style={{ fontSize: '1.4rem', fontWeight: 900, fontFamily: 'monospace', color: '#3b82f6', marginTop: '2px' }}>
+                                <div style={{ fontSize: '1.4rem', fontWeight: 900, fontFamily: 'monospace', color: 'var(--info-link)', marginTop: '2px' }}>
                                     {formatCurrency(forceCloseShift.active_cash_balance || forceCloseShift.current_cash_balance || 0)}
                                 </div>
                             </div>
 
                             <div style={{ marginBottom: '14px' }}>
-                                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '4px' }}>
+                                <label htmlFor="force-close-reason" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '4px' }}>
+                                    Shift-End Reason *:
+                                </label>
+                                <select
+                                    id="force-close-reason"
+                                    className="input-premium"
+                                    style={{ width: '100%', padding: '9px 12px', fontSize: '0.88rem', fontWeight: 600 }}
+                                    value={forceCloseReason}
+                                    onChange={(e) => setForceCloseReason(e.target.value)}
+                                    required
+                                >
+                                    <option value="Regular End of Day">Regular End of Day</option>
+                                    <option value="Family Emergency">Family Emergency</option>
+                                    <option value="Medical / Illness">Medical / Illness</option>
+                                    <option value="Mid-Day Shift Handover">Mid-Day Shift Handover</option>
+                                    <option value="Store Early Closing">Store Early Closing</option>
+                                    <option value="Other">Other</option>
+                                </select>
+                            </div>
+
+                            <div style={{ marginBottom: '14px' }}>
+                                <label htmlFor="force-close-actual" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '4px' }}>
                                     Actual Physical Cash Counted (₱) *:
                                 </label>
                                 <input
+                                    id="force-close-actual"
                                     type="number"
                                     step="0.01"
                                     min="0"
@@ -3584,16 +3583,18 @@ export const CashFloat = () => {
                             </div>
 
                             <div style={{ marginBottom: '18px' }}>
-                                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '4px' }}>
-                                    Admin Notes (Optional):
+                                <label htmlFor="force-close-notes" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '4px' }}>
+                                    Reason Details / Admin Notes {forceCloseReason === 'Other' ? '*' : '(Optional)'}:
                                 </label>
                                 <input
+                                    id="force-close-notes"
                                     type="text"
                                     className="input-premium"
                                     style={{ width: '100%', padding: '8px 10px', fontSize: '0.84rem' }}
-                                    placeholder="e.g. End of night physical count"
+                                    placeholder="e.g. Cashier called in - family emergency, handed over to @allen"
                                     value={forceCloseNotes}
                                     onChange={(e) => setForceCloseNotes(e.target.value)}
+                                    required={forceCloseReason === 'Other'}
                                 />
                             </div>
 
@@ -3611,7 +3612,7 @@ export const CashFloat = () => {
                                     disabled={submittingForceClose}
                                     style={{ padding: '8px 20px', fontSize: '0.84rem', fontWeight: 800, background: '#dc2626', color: '#fff', border: 'none', borderRadius: '8px', cursor: 'pointer' }}
                                 >
-                                    {submittingForceClose ? 'Closing Shift...' : 'Force Time-Out & Sign Off'}
+                                    {submittingForceClose ? 'Closing Shift...' : 'End Shift & Sign Off'}
                                 </button>
                             </div>
                         </form>
@@ -3619,35 +3620,166 @@ export const CashFloat = () => {
                 </div>
             )}
 
-            {/* ============================================================ */}
-            {/* MODAL: ADMIN REMOTE END-SHIFT REVIEW & APPROVAL              */}
-            {/* ============================================================ */}
+            {/* MODAL: PENDING REMITTANCES QUEUE */}
+            {showPendingQueueModal && (
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Pending Shift Remittances"
+                    onClick={(e) => { if (e.target === e.currentTarget) setShowPendingQueueModal(false); }}
+                    style={{
+                        position: 'fixed',
+                        top: 0, left: 0, right: 0, bottom: 0,
+                        background: 'rgba(0, 0, 0, 0.75)',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        zIndex: 99990, padding: '16px',
+                        overflowY: 'auto'
+                    }}
+                >
+                    <div className="glass-panel" style={{ width: '100%', maxWidth: '760px', borderRadius: '14px', padding: '22px', position: 'relative', maxHeight: '90vh', overflowY: 'auto' }}>
+                        <button
+                            type="button"
+                            onClick={() => setShowPendingQueueModal(false)}
+                            aria-label="Close pending remittances modal"
+                            style={{ position: 'absolute', right: '14px', top: '14px', width: '44px', height: '44px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
+                        >
+                            <X size={20} aria-hidden="true" />
+                        </button>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px', paddingRight: '40px' }}>
+                            <Clock size={22} style={{ color: 'var(--warning-text)' }} aria-hidden="true" />
+                            <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800 }}>
+                                Pending Shift Remittances ({summaryStats.pendingShifts?.length || 0})
+                            </h2>
+                        </div>
+                        <p style={{ margin: '0 0 16px 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                            Review and verify each shift separately before signing off. Total pending amount: {formatCurrency(summaryStats.pendingSignOffAmount || 0)}.
+                        </p>
+
+                        {(summaryStats.pendingShifts || []).length === 0 ? (
+                            <div style={{ padding: '20px', textAlign: 'center', fontSize: '0.85rem', color: 'var(--text-muted)', background: 'var(--surface)', borderRadius: '10px', border: '1px solid var(--border)' }}>
+                                All closed shifts have been signed off.
+                            </div>
+                        ) : (
+                            <div style={{ overflowX: 'auto', border: '1px solid var(--border)', borderRadius: '10px', background: 'var(--surface)' }}>
+                                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', textAlign: 'left', minWidth: '600px' }}>
+                                    <thead>
+                                        <tr style={{ background: 'var(--surface-hover)', color: 'var(--text-muted)', borderBottom: '1px solid var(--border)' }}>
+                                            <th style={{ padding: '10px 12px' }}>Shift &amp; Date</th>
+                                            <th style={{ padding: '10px 12px' }}>Staff</th>
+                                            <th style={{ padding: '10px 12px' }}>Status</th>
+                                            <th style={{ padding: '10px 12px', textAlign: 'right' }}>Expected</th>
+                                            <th style={{ padding: '10px 12px', textAlign: 'right' }}>Counted</th>
+                                            <th style={{ padding: '10px 12px', textAlign: 'right' }}>Variance</th>
+                                            <th style={{ padding: '10px 12px', textAlign: 'right' }}>Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {(summaryStats.pendingShifts || []).map((s) => {
+                                            const exp = Number(s.expected_cash || 0);
+                                            const act = Number(s.actual_cash ?? s.blind_count_entered ?? exp);
+                                            const diff = Math.round((act - exp) * 100) / 100;
+                                            const isLocking = s.status === 'PENDING_REMIT';
+                                            return (
+                                                <tr key={s.id} style={{ borderBottom: '1px solid var(--border)' }}>
+                                                    <td style={{ padding: '10px 12px' }}>
+                                                        <div style={{ fontWeight: 800, fontFamily: 'monospace' }}>{s.shift_code || `SHIFT-${s.id}`}</div>
+                                                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                                                            {formatAuditDate(s.completed_at || s.assigned_at)}
+                                                        </div>
+                                                    </td>
+                                                    <td style={{ padding: '10px 12px', fontWeight: 600 }}>@{s.staff_username}</td>
+                                                    <td style={{ padding: '10px 12px' }}>
+                                                        <span style={{
+                                                            display: 'inline-block',
+                                                            fontSize: '0.72rem',
+                                                            fontWeight: 700,
+                                                            padding: '2px 8px',
+                                                            borderRadius: '6px',
+                                                            background: isLocking ? 'var(--warning-bg)' : 'var(--surface-hover)',
+                                                            color: isLocking ? 'var(--warning-text)' : 'var(--text-muted)',
+                                                            border: `1px solid ${isLocking ? 'var(--warning-border)' : 'var(--border)'}`
+                                                        }}>
+                                                            {isLocking ? 'Locking Drawer' : 'Completed - Unsigned'}
+                                                        </span>
+                                                    </td>
+                                                    <td style={{ padding: '10px 12px', textAlign: 'right', fontFamily: 'monospace' }}>{formatCurrency(exp)}</td>
+                                                    <td style={{ padding: '10px 12px', textAlign: 'right', fontFamily: 'monospace', fontWeight: 700 }}>{formatCurrency(act)}</td>
+                                                    <td style={{
+                                                        padding: '10px 12px',
+                                                        textAlign: 'right',
+                                                        fontFamily: 'monospace',
+                                                        fontWeight: 700,
+                                                        color: Math.abs(diff) < 0.01 ? 'var(--text-success)' : (diff < 0 ? '#ef4444' : 'var(--warning-text)')
+                                                    }}>
+                                                        {Math.abs(diff) < 0.01 ? 'Balanced' : (diff < 0 ? `-${formatCurrency(Math.abs(diff))}` : `+${formatCurrency(diff)}`)}
+                                                    </td>
+                                                    <td style={{ padding: '10px 12px', textAlign: 'right' }}>
+                                                        <button
+                                                            type="button"
+                                                            className="btn-primary"
+                                                            onClick={() => handleOpenSignOffModal(s)}
+                                                            style={{ padding: '6px 10px', fontSize: '0.74rem', fontWeight: 700, whiteSpace: 'nowrap' }}
+                                                        >
+                                                            Review &amp; Sign Off
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
+
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '16px' }}>
+                            <button
+                                type="button"
+                                className="btn-secondary"
+                                onClick={() => setShowPendingQueueModal(false)}
+                                style={{ padding: '8px 16px', fontSize: '0.84rem' }}
+                            >
+                                Close
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* MODAL: ADMIN REMOTE END-SHIFT REVIEW & APPROVAL */}
             {signOffModalShift && (
-                <div style={{
-                    position: 'fixed',
-                    top: 0, left: 0, right: 0, bottom: 0,
-                    background: 'rgba(0, 0, 0, 0.75)',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    zIndex: 99999, padding: '20px',
-                    overflowY: 'auto'
-                }}>
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Approve and End Shift"
+                    onClick={(e) => { if (e.target === e.currentTarget && signingOffId === null) setSignOffModalShift(null); }}
+                    style={{
+                        position: 'fixed',
+                        top: 0, left: 0, right: 0, bottom: 0,
+                        background: 'rgba(0, 0, 0, 0.75)',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        zIndex: 99999, padding: '20px',
+                        overflowY: 'auto'
+                    }}
+                >
                     <div className="glass-panel" style={{ width: '100%', maxWidth: '560px', borderRadius: '14px', padding: '24px', position: 'relative', maxHeight: '90vh', overflowY: 'auto' }}>
                         <button
                             type="button"
                             onClick={() => setSignOffModalShift(null)}
-                            style={{ position: 'absolute', right: '16px', top: '16px', background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
+                            aria-label="Close sign-off modal"
+                            style={{ position: 'absolute', right: '14px', top: '14px', width: '44px', height: '44px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
                         >
-                            <X size={20} />
+                            <X size={20} aria-hidden="true" />
                         </button>
 
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
-                            <CheckCircle size={24} color="#059669" />
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px', paddingRight: '40px' }}>
+                            <CheckCircle size={24} style={{ color: 'var(--text-success)' }} aria-hidden="true" />
                             <h2 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 800 }}>
                                 Approve &amp; End Shift (Sign Off)
                             </h2>
                         </div>
                         <p style={{ margin: '0 0 16px 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                            Review preliminary count submitted by <strong style={{ color: 'var(--text-main)' }}>@{signOffModalShift.username || signOffModalShift.staff_username}</strong>. Approving will finalize reconciliation and immediately revoke staff session access.
+                            Review preliminary count for <strong style={{ color: 'var(--text-main)' }}>{signOffDetails?.shift_code || signOffModalShift.shift_code || `SHIFT-${signOffModalShift.active_float_id || signOffModalShift.id}`}</strong> (<strong style={{ color: 'var(--text-main)' }}>@{signOffModalShift.username || signOffModalShift.staff_username}</strong>, {formatAuditDate(signOffDetails?.completed_at || signOffModalShift.completed_at || signOffDetails?.assigned_at || signOffModalShift.assigned_at)}). Approving will finalize reconciliation and revoke any active staff register access.
                         </p>
 
                         {/* Reconciliation Comparison Card */}
@@ -3660,24 +3792,24 @@ export const CashFloat = () => {
                         }}>
                             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px', textAlign: 'center' }}>
                                 <div style={{ padding: '8px', background: 'var(--surface-hover)', borderRadius: '8px' }}>
-                                    <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Expected Cash</div>
-                                    <div style={{ fontSize: '1.1rem', fontWeight: 800, fontFamily: 'monospace', color: '#3b82f6', marginTop: '2px' }}>
+                                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Expected Cash</div>
+                                    <div style={{ fontSize: '1.1rem', fontWeight: 800, fontFamily: 'monospace', color: 'var(--info-link)', marginTop: '2px' }}>
                                         {formatCurrency(signOffDetails?.expected_cash ?? signOffModalShift.expected_cash ?? (signOffModalShift.active_cash_balance || 0))}
                                     </div>
                                 </div>
                                 <div style={{ padding: '8px', background: 'var(--surface-hover)', borderRadius: '8px' }}>
-                                    <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Staff Counted</div>
-                                    <div style={{ fontSize: '1.1rem', fontWeight: 800, fontFamily: 'monospace', color: '#10b981', marginTop: '2px' }}>
+                                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Staff Counted</div>
+                                    <div style={{ fontSize: '1.1rem', fontWeight: 800, fontFamily: 'monospace', color: 'var(--text-success)', marginTop: '2px' }}>
                                         {formatCurrency(signOffDetails?.actual_cash ?? signOffModalShift.actual_cash ?? signOffModalShift.blind_count_entered ?? 0)}
                                     </div>
                                 </div>
                                 <div style={{ padding: '8px', background: 'var(--surface-hover)', borderRadius: '8px' }}>
-                                    <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Variance</div>
+                                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Variance</div>
                                     {(() => {
                                         const exp = Number(signOffDetails?.expected_cash ?? signOffModalShift.expected_cash ?? (signOffModalShift.active_cash_balance || 0));
                                         const act = Number(signOffVerifiedCash || signOffDetails?.actual_cash || signOffModalShift.actual_cash || 0);
                                         const diff = act - exp;
-                                        const color = Math.abs(diff) < 0.01 ? '#10b981' : (diff < 0 ? '#ef4444' : '#f59e0b');
+                                        const color = Math.abs(diff) < 0.01 ? 'var(--text-success)' : (diff < 0 ? '#ef4444' : 'var(--warning-text)');
                                         return (
                                             <div style={{ fontSize: '1.1rem', fontWeight: 800, fontFamily: 'monospace', color, marginTop: '2px' }}>
                                                 {Math.abs(diff) < 0.01 ? '₱0.00' : (diff < 0 ? `-${formatCurrency(Math.abs(diff))}` : `+${formatCurrency(diff)}`)}
@@ -3694,7 +3826,7 @@ export const CashFloat = () => {
                                 <span style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
                                     GCash Verification (Match With GCash App)
                                 </span>
-                                <span style={{ fontSize: '0.76rem', color: '#0284c7', fontWeight: 700, fontFamily: 'monospace' }}>
+                                <span style={{ fontSize: '0.76rem', color: 'var(--info-link)', fontWeight: 700, fontFamily: 'monospace' }}>
                                     Total: {formatCurrency(signOffDetails?.gcash_sales ?? signOffModalShift.gcash_sales ?? 0)}
                                 </span>
                             </div>
@@ -3723,8 +3855,8 @@ export const CashFloat = () => {
                                             {signOffDetails.gcashTransactions.map((tx, idx) => (
                                                 <tr key={idx} style={{ borderBottom: '1px solid var(--border)' }}>
                                                     <td style={{ padding: '6px 8px', fontFamily: 'monospace' }}>{tx.receipt_no || tx.order_number}</td>
-                                                    <td style={{ padding: '6px 8px', color: '#0284c7', fontWeight: 700, fontFamily: 'monospace' }}>{formatCurrency(tx.gcash_amount || tx.total_amount)}</td>
-                                                    <td style={{ padding: '6px 8px', color: '#10b981', fontWeight: 700, fontFamily: 'monospace' }}>{tx.gcash_reference || 'N/A'}</td>
+                                                    <td style={{ padding: '6px 8px', color: 'var(--info-link)', fontWeight: 700, fontFamily: 'monospace' }}>{formatCurrency(tx.gcash_amount || tx.total_amount)}</td>
+                                                    <td style={{ padding: '6px 8px', color: 'var(--text-success)', fontWeight: 700, fontFamily: 'monospace' }}>{tx.gcash_reference || 'N/A'}</td>
                                                 </tr>
                                             ))}
                                         </tbody>
@@ -3739,10 +3871,11 @@ export const CashFloat = () => {
 
                         <form onSubmit={handleConfirmSignOff}>
                             <div style={{ marginBottom: '14px' }}>
-                                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '4px' }}>
+                                <label htmlFor="signoff-verified-cash" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '4px' }}>
                                     Verified Physical Cash Received (₱) *:
                                 </label>
                                 <input
+                                    id="signoff-verified-cash"
                                     type="number"
                                     step="0.01"
                                     min="0"
@@ -3755,10 +3888,11 @@ export const CashFloat = () => {
                             </div>
 
                             <div style={{ marginBottom: '18px' }}>
-                                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '4px' }}>
+                                <label htmlFor="signoff-notes" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '4px' }}>
                                     Admin Verification Notes (Optional):
                                 </label>
                                 <input
+                                    id="signoff-notes"
                                     type="text"
                                     className="input-premium"
                                     style={{ width: '100%', padding: '8px 10px', fontSize: '0.84rem' }}
@@ -3780,13 +3914,88 @@ export const CashFloat = () => {
                                 <button
                                     type="submit"
                                     className="btn-primary"
-                                    style={{ padding: '8px 20px', fontSize: '0.84rem', fontWeight: 800, background: '#059669', borderColor: '#059669', display: 'flex', alignItems: 'center', gap: '6px' }}
+                                    style={{ padding: '8px 20px', fontSize: '0.84rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '6px' }}
                                     disabled={signingOffId !== null}
                                 >
-                                    <Check size={16} /> {signingOffId !== null ? 'Finalizing...' : 'Confirm Approve & End Shift'}
+                                    <Check size={16} aria-hidden="true" /> {signingOffId !== null ? 'Finalizing...' : 'Confirm Approve & End Shift'}
                                 </button>
                             </div>
                         </form>
+                    </div>
+                </div>
+            )}
+
+            {/* MODAL: IN-APP SHIFT ACTION CONFIRMATION */}
+            {confirmDialog && (
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label={confirmDialog.title}
+                    onClick={(e) => { if (e.target === e.currentTarget && !confirmBusy) setConfirmDialog(null); }}
+                    style={{
+                        position: 'fixed',
+                        top: 0, left: 0, right: 0, bottom: 0,
+                        background: 'rgba(0, 0, 0, 0.75)',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        zIndex: 100000, padding: '16px',
+                        overflowY: 'auto'
+                    }}
+                >
+                    <div className="glass-panel" style={{ width: '100%', maxWidth: '460px', borderRadius: '14px', padding: '22px', position: 'relative' }}>
+                        <button
+                            type="button"
+                            onClick={() => !confirmBusy && setConfirmDialog(null)}
+                            aria-label="Close confirmation dialog"
+                            disabled={confirmBusy}
+                            style={{ position: 'absolute', right: '14px', top: '14px', width: '44px', height: '44px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
+                        >
+                            <X size={20} aria-hidden="true" />
+                        </button>
+
+                        <h2 style={{ margin: '0 0 10px 0', fontSize: '1.1rem', fontWeight: 800, paddingRight: '36px' }}>
+                            {confirmDialog.title}
+                        </h2>
+                        <p style={{ margin: '0 0 20px 0', fontSize: '0.86rem', color: 'var(--text-muted)', lineHeight: 1.5, whiteSpace: 'pre-line' }}>
+                            {confirmDialog.message}
+                        </p>
+
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                            <button
+                                type="button"
+                                className="btn-secondary"
+                                disabled={confirmBusy}
+                                onClick={() => setConfirmDialog(null)}
+                                style={{ padding: '8px 16px', fontSize: '0.84rem' }}
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                className={confirmDialog.tone === 'danger' ? '' : 'btn-primary'}
+                                disabled={confirmBusy}
+                                onClick={async () => {
+                                    setConfirmBusy(true);
+                                    try {
+                                        await confirmDialog.onConfirm();
+                                    } finally {
+                                        setConfirmBusy(false);
+                                        setConfirmDialog(null);
+                                    }
+                                }}
+                                style={confirmDialog.tone === 'danger' ? {
+                                    padding: '8px 18px',
+                                    fontSize: '0.84rem',
+                                    fontWeight: 800,
+                                    borderRadius: '8px',
+                                    border: '1px solid #dc2626',
+                                    background: '#dc2626',
+                                    color: '#ffffff',
+                                    cursor: 'pointer'
+                                } : { padding: '8px 18px', fontSize: '0.84rem', fontWeight: 800 }}
+                            >
+                                {confirmBusy ? 'Processing...' : (confirmDialog.confirmLabel || 'Confirm')}
+                            </button>
+                        </div>
                     </div>
                 </div>
             )}

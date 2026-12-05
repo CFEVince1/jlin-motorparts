@@ -2,6 +2,9 @@ const express = require('express');
 const router = express.Router();
 const salesController = require('../controllers/salesController');
 const { authenticateToken } = require('../middleware/auth');
+const roleMiddleware = require('../middleware/roleMiddleware');
+
+const adminOnly = roleMiddleware(['admin']);
 
 router.use(authenticateToken);
 
@@ -16,8 +19,8 @@ router.get('/best-sellers', salesController.getBestSellers);
 router.get('/returns/metrics', salesController.getReturnSummaryMetrics);
 router.get('/returns/history', salesController.getReturnsHistory);
 router.get('/returns/audit-history', salesController.getReturnRefundAuditHistory);
-router.post('/returns/damage-to-supplier', salesController.returnDamageToSupplier);
-router.post('/returns/process', async (req, res, next) => {
+router.post('/returns/damage-to-supplier', adminOnly, salesController.returnDamageToSupplier);
+router.post('/returns/process', adminOnly, async (req, res, next) => {
     let saleId = req.body.sale_id || req.body.saleId || req.body.id;
     if (!saleId && (req.body.order_number || req.body.orderNumber)) {
         try {
@@ -39,7 +42,7 @@ router.post('/returns/process', async (req, res, next) => {
 // Transaction History & Void & Refund
 router.get('/', salesController.getSales);
 router.get('/:id', salesController.getSaleById);
-router.post('/:id/refund', salesController.processSaleRefund);
+router.post('/:id/refund', adminOnly, salesController.processSaleRefund);
 router.post('/:id/void', salesController.voidAndReopen);
 router.post('/:id/void-and-reopen', salesController.voidAndReopen);
 

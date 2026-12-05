@@ -133,8 +133,18 @@ const Users = () => {
             return;
         }
 
-        if (!editingUser && (!userForm.password || userForm.password.length < 6)) {
-            toast.error('Password must be at least 6 characters');
+        const passwordMeetsPolicy = typeof userForm.password === 'string'
+            && userForm.password.length >= 8
+            && /[a-zA-Z]/.test(userForm.password)
+            && /\d/.test(userForm.password);
+
+        if (!editingUser && !passwordMeetsPolicy) {
+            toast.error('Password must be at least 8 characters and include a letter and a number');
+            return;
+        }
+
+        if (editingUser && userForm.password && !passwordMeetsPolicy) {
+            toast.error('New password must be at least 8 characters and include a letter and a number');
             return;
         }
 
@@ -498,7 +508,7 @@ const Users = () => {
                                                                 fontWeight: 800,
                                                                 fontSize: '0.85rem'
                                                             }}>
-                                                                {(u.full_name || u.username || 'U').charAt(0).toUpperCase()}
+                                                                {(u.full_name || u.username || 'U').trim().charAt(0).toUpperCase()}
                                                             </div>
                                                             <div>
                                                                 <strong style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.88rem' }}>
@@ -739,7 +749,7 @@ const Users = () => {
                                         <input
                                             type={showPassword ? 'text' : 'password'}
                                             className="input-premium"
-                                            placeholder={editingUser ? 'Leave blank to keep current' : 'Min 6 characters'}
+                                            placeholder={editingUser ? 'Leave blank to keep current' : 'Min 8 characters (letter + number)'}
                                             value={userForm.password}
                                             onChange={(e) => setUserForm({ ...userForm, password: e.target.value })}
                                             style={{ width: '100%', padding: '8px 34px 8px 12px', fontSize: '0.88rem' }}

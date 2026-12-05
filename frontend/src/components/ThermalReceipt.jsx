@@ -199,7 +199,7 @@ export const ThermalReceipt = ({
       {/* Footer / Barcode Target */}
       <div style={{ textAlign: 'center', paddingTop: '10px' }}>
         <p style={{ fontSize: '9px', letterSpacing: '0.05em', textTransform: 'uppercase', margin: '0 0 2px 0', fontWeight: 'bold' }}>Thank you for your business!</p>
-        <p style={{ fontSize: '8px', color: '#111111', margin: '0 0 2px 0', fontWeight: 'bold', textTransform: 'uppercase' }}>ALL SALES FINAL — INSPECTED UPON RELEASE</p>
+        <p style={{ fontSize: '8px', color: '#111111', margin: '0 0 2px 0', fontWeight: 'bold', textTransform: 'uppercase' }}>ALL SALES FINAL, INSPECTED UPON RELEASE</p>
         <p style={{ fontSize: '8px', color: '#777777', margin: 0, textTransform: 'uppercase' }}>Official Commercial Sales Invoice</p>
       </div>
     </div>

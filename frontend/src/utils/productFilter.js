@@ -54,7 +54,7 @@ export const getProductMatch = (product, query) => {
     const size = normalizeSearchText(product?.size);
     const serialNumber = normalizeSearchText(product?.serial_number);
     const compactSerial = normalizePartNumberSearch(product?.serial_number);
-    const hasSpecificSerial = Boolean(product?.serial_number && product.serial_number !== '—');
+    const hasSpecificSerial = Boolean(product?.serial_number && product.serial_number !== '—' && product.serial_number !== '-');
     const serialsList = (!hasSpecificSerial && Array.isArray(product?.serials))
         ? product.serials.map(s => normalizeSearchText(s?.serial_number)).filter(Boolean)
         : (!hasSpecificSerial && Array.isArray(product?.serial_numbers) ? product.serial_numbers.map(normalizeSearchText).filter(Boolean) : []);

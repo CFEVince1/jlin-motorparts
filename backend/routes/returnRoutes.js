@@ -2,7 +2,10 @@ const express = require('express');
 const router = express.Router();
 const salesController = require('../controllers/salesController');
 const { authenticateToken } = require('../middleware/auth');
+const roleMiddleware = require('../middleware/roleMiddleware');
 const db = require('../config/db');
+
+const adminOnly = roleMiddleware(['admin']);
 
 router.use(authenticateToken);
 
@@ -11,7 +14,7 @@ router.use(authenticateToken);
  * Customer Return & Refund endpoint
  * Supports resolving sale by sale_id, saleId, order_number, receipt_no, or id
  */
-router.post('/process', async (req, res, next) => {
+router.post('/process', adminOnly, async (req, res, next) => {
     try {
         let saleId = req.body.sale_id || req.body.saleId || req.body.id;
         const orderNumber = req.body.order_number || req.body.orderNumber || req.body.receipt_no;
@@ -43,6 +46,6 @@ router.post('/process', async (req, res, next) => {
 router.get('/metrics', salesController.getReturnSummaryMetrics);
 router.get('/history', salesController.getReturnsHistory);
 router.get('/audit-history', salesController.getReturnRefundAuditHistory);
-router.post('/damage-to-supplier', salesController.returnDamageToSupplier);
+router.post('/damage-to-supplier', adminOnly, salesController.returnDamageToSupplier);
 
 module.exports = router;
