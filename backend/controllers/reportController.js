@@ -1131,7 +1131,7 @@ exports.getSalesNetProfitReport = async (req, res) => {
         // 9. Daily / Per-Shift Sales Summary Breakdown (for Sales Report Tab)
         const [dailyShiftRows] = await db.query(`
             SELECT 
-                DATE_FORMAT(DATE(s.sale_date), '%Y-%m-%d') AS shift_date,
+                DATE_FORMAT(s.sale_date, '%Y-%m-%d') AS shift_date,
                 COALESCE(u.full_name, u.username, 'Cashier') AS cashier_name,
                 COUNT(DISTINCT s.id) AS txns_count,
                 COALESCE(SUM(s.total_amount + COALESCE(s.discount_amount, 0)), 0) AS gross_sales,
@@ -1142,7 +1142,7 @@ exports.getSalesNetProfitReport = async (req, res) => {
             FROM sales s
             LEFT JOIN users u ON s.user_id = u.id
             WHERE ${salesDateCondition} AND ${NON_VOIDED_SALE_SQL}
-            GROUP BY DATE(s.sale_date), u.id, u.full_name, u.username
+            GROUP BY DATE_FORMAT(s.sale_date, '%Y-%m-%d'), u.id, u.full_name, u.username
             ORDER BY shift_date DESC, net_collected DESC
             LIMIT 100
         `, salesParams);

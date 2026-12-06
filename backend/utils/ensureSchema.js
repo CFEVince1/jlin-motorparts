@@ -1018,6 +1018,47 @@ async function ensureSchema() {
     } catch (syncErr) {
       console.warn('[Schema] Sync production schema warning:', syncErr.message);
     }
+
+    // 23. One-time idempotent backfill for legacy closed shifts stored with expected_cash = 0
+    try {
+      const [bfRes] = await db.query(`
+        UPDATE cash_floats
+        SET
+          expected_cash = GREATEST(0, ROUND(
+            COALESCE(NULLIF(starting_cash, 0), total_amount, 0)
+            + COALESCE(cash_sales, 0)
+            - COALESCE(cash_refunds, 0)
+            - COALESCE(petty_cash_expenses, 0)
+            - COALESCE(cash_drops, 0), 2
+          )),
+          shortage_overage = CASE
+            WHEN actual_cash IS NOT NULL THEN ROUND(
+              actual_cash - GREATEST(0, ROUND(
+                COALESCE(NULLIF(starting_cash, 0), total_amount, 0)
+                + COALESCE(cash_sales, 0)
+                - COALESCE(cash_refunds, 0)
+                - COALESCE(petty_cash_expenses, 0)
+                - COALESCE(cash_drops, 0), 2
+              )), 2
+            )
+            ELSE shortage_overage
+          END
+        WHERE status != 'ACTIVE'
+          AND COALESCE(expected_cash, 0) = 0
+          AND GREATEST(0,
+            COALESCE(NULLIF(starting_cash, 0), total_amount, 0)
+            + COALESCE(cash_sales, 0)
+            - COALESCE(cash_refunds, 0)
+            - COALESCE(petty_cash_expenses, 0)
+            - COALESCE(cash_drops, 0)
+          ) > 0
+      `);
+      if (bfRes && bfRes.affectedRows > 0) {
+        console.log(`[Schema] Backfilled expected_cash & shortage_overage on ${bfRes.affectedRows} legacy closed shift(s).`);
+      }
+    } catch (bfErr) {
+      console.warn('[Schema] Legacy cash_floats expected_cash backfill note:', bfErr.message);
+    }
 } catch (err) {
     console.warn('[Schema] Auto-migration check completed with note:', err.message);
   }
