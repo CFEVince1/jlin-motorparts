@@ -19,7 +19,7 @@ export const QuickAddSupplierModal = ({ isOpen, onClose, onSupplierCreated, onSu
   const [address, setAddress] = useState('');
   const [loading, setLoading] = useState(false);
 
-  useEscapeKey(Boolean(isOpen && !asPanel), onClose, loading);
+  useEscapeKey(Boolean(isOpen), onClose, loading);
 
   if (!isOpen) return null;
 

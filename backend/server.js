@@ -88,6 +88,7 @@ app.use(cors({
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   credentials: true 
 }));
+app.use('/api/suppliers/proofs', express.json({ limit: '5mb' }));
 app.use(express.json({ limit: '1mb' }));
 app.use(helmet({
     contentSecurityPolicy: {

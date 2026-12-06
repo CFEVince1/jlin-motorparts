@@ -96,6 +96,11 @@ const SupplierProofGallery = ({ suppliers = [], preselectedSupplierId = null }) 
   const handleFileChange = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > 3.5 * 1024 * 1024) {
+      toast.error('Image file must be under 3.5 MB.');
+      e.target.value = '';
+      return;
+    }
     const reader = new FileReader();
     reader.onload = (event) => {
       setNewImageUrl(event.target.result);

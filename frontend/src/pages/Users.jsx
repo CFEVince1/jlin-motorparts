@@ -9,6 +9,7 @@ import {
 import Spinner from '../components/Spinner';
 import { AuthContext } from '../context/AuthContextValue';
 import { notifyInventoryChange, subscribeToInventoryChange } from '../utils/syncEvents';
+import { useEscapeKey } from '../utils/useEscapeKey';
 import AuditLog from './AuditLog';
 
 const ROLE_LABELS = {
@@ -42,6 +43,15 @@ const Users = () => {
         confirmPassword: '',
         role: 'cashier',
         is_active: 1
+    });
+
+    useEscapeKey(activeTab === 'add_staff', () => {
+        setEditingUser(null);
+        setSearchParams(prev => {
+            const next = new URLSearchParams(prev);
+            next.delete('tab');
+            return next;
+        });
     });
 
     const handleTabChange = (tab) => {

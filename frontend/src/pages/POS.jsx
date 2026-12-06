@@ -13,6 +13,7 @@ import ReceiptPrint from '../components/ReceiptPrint';
 import CheckoutModal from '../components/CheckoutModal';
 import ExchangeSlipModal from '../components/ExchangeSlipModal';
 import { notifyInventoryChange, subscribeToInventoryChange } from '../utils/syncEvents';
+import { useEscapeKey } from '../utils/useEscapeKey';
 import Transactions from './Transactions';
 
 const formatSerialNumbers = (serialNumbers) => {
@@ -1404,6 +1405,7 @@ const POS = ({ defaultTab }) => {
     // Void recent sale and restore its items to the cart (if customer forgot an item)
     const [voidingSale, setVoidingSale] = useState(false);
     const [showVoidConfirm, setShowVoidConfirm] = useState(false);
+    useEscapeKey(Boolean(showReceipt && lastTransaction), closeReceipt, voidingSale);
 
     const executeVoidAndReopen = async () => {
         if (!lastTransaction) return;

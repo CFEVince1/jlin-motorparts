@@ -1265,12 +1265,22 @@ export const CashFloat = () => {
                                                         </div>
                                                     </td>
 
-                                                    {/* Col 3: Opening Float (+ Mid-Shift Drops) */}
+                                                    {/* Col 3: Opening Float (+ Cash Sales / Drops / Petty Out) */}
                                                     <td style={{ padding: '8px 12px', textAlign: 'right', fontFamily: 'monospace', fontWeight: 700, color: 'var(--text-main)', fontSize: '0.84rem' }}>
                                                         <div>{formatCurrency(shift.starting_cash)}</div>
+                                                        {Number(shift.cash_sales || 0) > 0 && (dropsNum > 0 || Number(shift.petty_cash_expenses || 0) > 0) && (
+                                                            <div style={{ fontSize: '0.70rem', color: 'var(--text-success)', marginTop: '2px' }}>
+                                                                Sales: +{formatCurrency(Number(shift.cash_sales))}
+                                                            </div>
+                                                        )}
                                                         {dropsNum > 0 && (
-                                                            <div style={{ fontSize: '0.70rem', color: '#3b82f6', marginTop: '2px' }}>
+                                                            <div style={{ fontSize: '0.70rem', color: 'var(--info-link)', marginTop: '2px' }}>
                                                                 Drops: -{formatCurrency(dropsNum)}
+                                                            </div>
+                                                        )}
+                                                        {Number(shift.petty_cash_expenses || 0) > 0 && (
+                                                            <div style={{ fontSize: '0.70rem', color: 'var(--warning-text)', marginTop: '2px' }}>
+                                                                Petty: -{formatCurrency(Number(shift.petty_cash_expenses))}
                                                             </div>
                                                         )}
                                                     </td>

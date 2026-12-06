@@ -13,6 +13,7 @@ import { getLedgerCategoryCode } from '../utils/categoryTaxonomy';
 import ReceiptPrint from '../components/ReceiptPrint';
 import PrintTransactionsReportModal from '../components/PrintTransactionsReportModal';
 import ExchangeSlipModal from '../components/ExchangeSlipModal';
+import { useEscapeKey } from '../utils/useEscapeKey';
 
 export { formatShortOrderNo };
 
@@ -537,6 +538,7 @@ const Transactions = ({ embedded = false, defaultTab, onStartReplacement }) => {
         setSelectedTransaction(null);
         setReceiptDetails(null);
     };
+    useEscapeKey(Boolean(selectedTransaction && receiptDetails), closeReceipt);
 
     const handleViewSwapSlip = async (sale) => {
         setLoadingSwap(true);

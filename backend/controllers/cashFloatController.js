@@ -465,9 +465,18 @@ exports.getCashFloats = async (req, res) => {
         }
 
         if (search && search.trim()) {
-            conditions.push('(cf.staff_username LIKE ? OR u.full_name LIKE ? OR cf.assigned_by_username LIKE ?)');
-            const s = `%${search.trim()}%`;
-            params.push(s, s, s);
+            const raw = search.trim();
+            const s = `%${raw}%`;
+            conditions.push(`(
+                cf.staff_username LIKE ?
+                OR u.full_name LIKE ?
+                OR cf.assigned_by_username LIKE ?
+                OR cf.shift_code LIKE ?
+                OR CONCAT('SHIFT-', LPAD(cf.id, 3, '0')) LIKE ?
+                OR CONCAT('SH-', LPAD(cf.id, 3, '0')) LIKE ?
+                OR CAST(cf.id AS CHAR) = ?
+            )`);
+            params.push(s, s, s, s, s, s, raw);
         }
 
         const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
