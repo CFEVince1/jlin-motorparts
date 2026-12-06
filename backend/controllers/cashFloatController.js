@@ -2,11 +2,12 @@ const db = require('../config/db');
 const { logCashMovement, closePastDayActiveFloats } = require('../services/cashMovementService');
 const mailer = require('../utils/mailer');
 
-const FORMULA_EXPECTED_CASH_SQL = `GREATEST(0, COALESCE(cf.starting_cash, cf.total_amount, 0) + COALESCE(cf.cash_sales, 0) - COALESCE(cf.cash_refunds, 0) - COALESCE(cf.petty_cash_expenses, 0) - COALESCE(cf.cash_drops, 0))`;
-const LIVE_OR_IMMUTABLE_EXPECTED_SQL = `CASE WHEN cf.status = 'ACTIVE' THEN ${FORMULA_EXPECTED_CASH_SQL} ELSE COALESCE(cf.expected_cash, 0) END`;
+const FORMULA_EXPECTED_CASH_SQL = `GREATEST(0, COALESCE(NULLIF(cf.starting_cash, 0), cf.total_amount, 0) + COALESCE(cf.cash_sales, 0) - COALESCE(cf.cash_refunds, 0) - COALESCE(cf.petty_cash_expenses, 0) - COALESCE(cf.cash_drops, 0))`;
+const LIVE_OR_IMMUTABLE_EXPECTED_SQL = `CASE WHEN cf.status = 'ACTIVE' THEN ${FORMULA_EXPECTED_CASH_SQL} ELSE COALESCE(NULLIF(cf.expected_cash, 0), ${FORMULA_EXPECTED_CASH_SQL}) END`;
+const IMMUTABLE_OR_LEGACY_VARIANCE_SQL = `CASE WHEN COALESCE(cf.status, '') != 'ACTIVE' AND COALESCE(cf.expected_cash, 0) <= 0 AND cf.actual_cash IS NOT NULL AND ${FORMULA_EXPECTED_CASH_SQL} > 0 THEN ROUND(cf.actual_cash - ${FORMULA_EXPECTED_CASH_SQL}, 2) ELSE cf.shortage_overage END`;
 
 const computeFormulaExpectedCash = (shift = {}) => {
-    const startingCash = Number(shift.starting_cash ?? shift.total_amount ?? 0);
+    const startingCash = Number(shift.starting_cash) || Number(shift.total_amount) || 0;
     const cashSales = Number(shift.cash_sales ?? 0);
     const cashRefunds = Number(shift.cash_refunds ?? 0);
     const pettyExpenses = Number(shift.petty_cash_expenses ?? 0);
@@ -181,18 +182,23 @@ async function ensureCashFloatsTableExists() {
                     shortage_overage = COALESCE(shortage_overage, 0)
                 WHERE (status = '' OR status IS NULL) AND actual_cash IS NULL
             `);
-            await db.query(`
-                UPDATE cash_floats cf
-                SET
-                    cf.expected_cash = ${FORMULA_EXPECTED_CASH_SQL},
-                    cf.shortage_overage = CASE
-                        WHEN cf.actual_cash IS NOT NULL THEN ROUND(cf.actual_cash - ${FORMULA_EXPECTED_CASH_SQL}, 2)
-                        ELSE cf.shortage_overage
-                    END
-                WHERE cf.status != 'ACTIVE'
-                  AND COALESCE(cf.expected_cash, 0) <= 0
-                  AND (COALESCE(cf.starting_cash, cf.total_amount, 0) + COALESCE(cf.cash_sales, 0) - COALESCE(cf.cash_refunds, 0) - COALESCE(cf.petty_cash_expenses, 0) - COALESCE(cf.cash_drops, 0)) > 0
+            const [legacyZeroRows] = await db.query(`
+                SELECT id, starting_cash, total_amount, cash_sales, cash_refunds, petty_cash_expenses, cash_drops, actual_cash, shortage_overage
+                FROM cash_floats
+                WHERE COALESCE(status, '') != 'ACTIVE' AND COALESCE(expected_cash, 0) <= 0
             `);
+            for (const r of legacyZeroRows) {
+                const exp = computeFormulaExpectedCash(r);
+                if (exp > 0) {
+                    const variance = r.actual_cash !== null && r.actual_cash !== undefined
+                        ? Math.round((Number(r.actual_cash) - exp) * 100) / 100
+                        : r.shortage_overage;
+                    await db.query(
+                        'UPDATE cash_floats SET expected_cash = ?, shortage_overage = ? WHERE id = ?',
+                        [exp, variance, r.id]
+                    );
+                }
+            }
         } catch (backfillErr) {
             console.warn('[cashFloat backfill notice]:', backfillErr.message);
         }
@@ -426,6 +432,7 @@ exports.getSummary = async (req, res) => {
  */
 exports.getCashFloats = async (req, res) => {
     try {
+        await ensureCashFloatsTableExists();
         const { status, staff_id, date, search } = req.query;
         let conditions = [];
         let params = [];
@@ -469,10 +476,10 @@ exports.getCashFloats = async (req, res) => {
             SELECT 
                 cf.*,
                 COALESCE(cf.shift_code, CONCAT('SHIFT-', LPAD(cf.id, 3, '0'))) AS shift_code,
-                COALESCE(cf.starting_cash, cf.total_amount, 0) AS starting_cash,
+                COALESCE(NULLIF(cf.starting_cash, 0), cf.total_amount, 0) AS starting_cash,
                 COALESCE(cf.current_cash_balance, cf.starting_cash, cf.total_amount, 0) AS current_cash_balance,
                 ${LIVE_OR_IMMUTABLE_EXPECTED_SQL} AS expected_cash,
-                cf.shortage_overage AS shortage_overage,
+                ${IMMUTABLE_OR_LEGACY_VARIANCE_SQL} AS shortage_overage,
                 COALESCE(cf.gcash_sales, 0) AS gcash_sales,
                 COALESCE(cf.petty_cash_expenses, 0) AS petty_cash_expenses,
                 u.full_name AS staff_full_name,
@@ -894,10 +901,10 @@ exports.getCashFloatById = async (req, res) => {
         const [records] = await db.query(`
             SELECT 
                 cf.*,
-                COALESCE(cf.starting_cash, cf.total_amount, 0) AS starting_cash,
+                COALESCE(NULLIF(cf.starting_cash, 0), cf.total_amount, 0) AS starting_cash,
                 COALESCE(cf.current_cash_balance, cf.starting_cash, cf.total_amount, 0) AS current_cash_balance,
                 ${LIVE_OR_IMMUTABLE_EXPECTED_SQL} AS expected_cash,
-                cf.shortage_overage AS shortage_overage,
+                ${IMMUTABLE_OR_LEGACY_VARIANCE_SQL} AS shortage_overage,
                 u.full_name AS staff_full_name,
                 u.role AS staff_role
             FROM cash_floats cf
@@ -1141,10 +1148,10 @@ exports.getActiveShift = async (req, res) => {
             SELECT 
                 cf.*,
                 COALESCE(cf.shift_code, CONCAT('SHIFT-', LPAD(cf.id, 3, '0'))) AS shift_code,
-                COALESCE(cf.starting_cash, cf.total_amount, 0) AS starting_cash,
+                COALESCE(NULLIF(cf.starting_cash, 0), cf.total_amount, 0) AS starting_cash,
                 COALESCE(cf.current_cash_balance, cf.starting_cash, cf.total_amount, 0) AS current_cash_balance,
                 ${LIVE_OR_IMMUTABLE_EXPECTED_SQL} AS expected_cash,
-                cf.shortage_overage AS shortage_overage,
+                ${IMMUTABLE_OR_LEGACY_VARIANCE_SQL} AS shortage_overage,
                 COALESCE(cf.gcash_sales, 0) AS gcash_sales,
                 COALESCE(cf.cash_drops, 0) AS cash_drops,
                 COALESCE(cf.petty_cash_expenses, 0) AS petty_cash_expenses,
@@ -1160,10 +1167,10 @@ exports.getActiveShift = async (req, res) => {
             SELECT 
                 cf.*,
                 COALESCE(cf.shift_code, CONCAT('SHIFT-', LPAD(cf.id, 3, '0'))) AS shift_code,
-                COALESCE(cf.starting_cash, cf.total_amount, 0) AS starting_cash,
+                COALESCE(NULLIF(cf.starting_cash, 0), cf.total_amount, 0) AS starting_cash,
                 COALESCE(cf.current_cash_balance, cf.starting_cash, cf.total_amount, 0) AS current_cash_balance,
                 ${LIVE_OR_IMMUTABLE_EXPECTED_SQL} AS expected_cash,
-                cf.shortage_overage AS shortage_overage,
+                ${IMMUTABLE_OR_LEGACY_VARIANCE_SQL} AS shortage_overage,
                 COALESCE(cf.gcash_sales, 0) AS gcash_sales,
                 COALESCE(cf.cash_drops, 0) AS cash_drops,
                 COALESCE(cf.petty_cash_expenses, 0) AS petty_cash_expenses,

@@ -1021,40 +1021,35 @@ async function ensureSchema() {
 
     // 23. One-time idempotent backfill for legacy closed shifts stored with expected_cash = 0
     try {
-      const [bfRes] = await db.query(`
-        UPDATE cash_floats
-        SET
-          expected_cash = GREATEST(0, ROUND(
-            COALESCE(NULLIF(starting_cash, 0), total_amount, 0)
-            + COALESCE(cash_sales, 0)
-            - COALESCE(cash_refunds, 0)
-            - COALESCE(petty_cash_expenses, 0)
-            - COALESCE(cash_drops, 0), 2
-          )),
-          shortage_overage = CASE
-            WHEN actual_cash IS NOT NULL THEN ROUND(
-              actual_cash - GREATEST(0, ROUND(
-                COALESCE(NULLIF(starting_cash, 0), total_amount, 0)
-                + COALESCE(cash_sales, 0)
-                - COALESCE(cash_refunds, 0)
-                - COALESCE(petty_cash_expenses, 0)
-                - COALESCE(cash_drops, 0), 2
-              )), 2
-            )
-            ELSE shortage_overage
-          END
-        WHERE status != 'ACTIVE'
-          AND COALESCE(expected_cash, 0) = 0
-          AND GREATEST(0,
-            COALESCE(NULLIF(starting_cash, 0), total_amount, 0)
-            + COALESCE(cash_sales, 0)
-            - COALESCE(cash_refunds, 0)
-            - COALESCE(petty_cash_expenses, 0)
-            - COALESCE(cash_drops, 0)
-          ) > 0
+      const [legacyZeroRows] = await db.query(`
+        SELECT id, starting_cash, total_amount, cash_sales, cash_refunds, petty_cash_expenses, cash_drops, actual_cash, shortage_overage
+        FROM cash_floats
+        WHERE COALESCE(status, '') != 'ACTIVE'
+          AND COALESCE(expected_cash, 0) <= 0
       `);
-      if (bfRes && bfRes.affectedRows > 0) {
-        console.log(`[Schema] Backfilled expected_cash & shortage_overage on ${bfRes.affectedRows} legacy closed shift(s).`);
+      let updated = 0;
+      for (const r of legacyZeroRows) {
+        const startCash = Number(r.starting_cash) || Number(r.total_amount) || 0;
+        const exp = Math.max(0, Math.round((
+          startCash
+          + Number(r.cash_sales || 0)
+          - Number(r.cash_refunds || 0)
+          - Number(r.petty_cash_expenses || 0)
+          - Number(r.cash_drops || 0)
+        ) * 100) / 100);
+        if (exp > 0) {
+          const variance = r.actual_cash !== null && r.actual_cash !== undefined
+            ? Math.round((Number(r.actual_cash) - exp) * 100) / 100
+            : r.shortage_overage;
+          await db.query(
+            'UPDATE cash_floats SET expected_cash = ?, shortage_overage = ? WHERE id = ?',
+            [exp, variance, r.id]
+          );
+          updated++;
+        }
+      }
+      if (updated > 0) {
+        console.log(`[Schema] Backfilled expected_cash & shortage_overage on ${updated} legacy closed shift(s).`);
       }
     } catch (bfErr) {
       console.warn('[Schema] Legacy cash_floats expected_cash backfill note:', bfErr.message);
